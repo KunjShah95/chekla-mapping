@@ -484,6 +484,8 @@ def main():
     html = tpl.replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":"))) \
               .replace("__BG__", bg)
     (OUT / "chekhla_map.html").write_text(html, encoding="utf-8")
+    (ROOT / "docs").mkdir(exist_ok=True)
+    (ROOT / "docs" / "index.html").write_text(html, encoding="utf-8")  # GitHub Pages site
 
     # GeoJSON (PDF point coordinates, y down — not georeferenced)
     gj = {"type": "FeatureCollection", "name": "chekhla_parcels",
