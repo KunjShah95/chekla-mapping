@@ -700,3 +700,231 @@ def test_geojson_fetch_failure_shows_google_without_parcels(context):
         expect(page.locator("#basemapNote")).to_contain_text("Google Maps basemap (Google Map)")
         assert errors == []
         page.close()
+
+# ---- compare mode + blur transitions ----------------------------------------------------
+
+def test_compare_normal_map_vs_google_earth_blur_slide_and_sync(context, map_data):
+    app = _app(default_basemap="plan")
+    calls: list[str] = []
+    _mock_route(context, calls)
+    record = map_data["records"]["254"]
+    with serve_flask_app(app) as base:
+        page, errors = _open(context, base)
+        expect(page.locator("#basemap")).to_be_enabled()
+        expect(page.locator("#compare")).to_be_disabled()
+        expect(page.locator("#compareRow")).to_have_class(re.compile(r"\boff\b"))
+        assert page.locator("#cmpDivider").evaluate("el => getComputedStyle(el).display") == "none"
+
+        page.select_option("#basemap", "google:roadmap")
+        _wait_gm_data(page)
+        expect(page.locator("#compare")).to_be_enabled()
+        expect(page.locator("#compareRow")).not_to_have_class(re.compile(r"\boff\b"))
+
+        # The blur/keyframe effects used for the right-to-left reveal are present.
+        assert page.evaluate("""() => {
+          const rules = [...document.styleSheets].flatMap(sh => { try { return [...sh.cssRules]; } catch (e) { return []; } });
+          return rules.some(r => r.name === 'gmSwapBlur') && rules.some(r => r.name === 'gmSweepMove');
+        }""") is True
+
+        page.check("#compare")
+        page.wait_for_function(
+            "window.__gmMock.maps.length === 2 && __gmMock.dataLayers.length === 2 && "
+            "__gmMock.dataLayers[1].features.length === 2210 && __gmMock.dataLayers[1].map === __gmMock.maps[1]"
+        )
+        expect(page.locator("#mapwrap")).to_have_class(re.compile(r"\bcompare\b"))
+        expect(page.locator("#basemap")).to_have_value("google:roadmap")
+        expect(page.locator("#basemapNote")).to_contain_text(
+            "Comparing Google Map (left) and Google Earth satellite imagery (right)")
+        expect(page.locator("#cmpTagL")).to_be_visible()
+        expect(page.locator("#cmpTagR")).to_be_visible()
+        expect(page.locator("#cmpHandle")).to_be_visible()
+        assert page.locator("#cmpDivider").evaluate("el => getComputedStyle(el).display") != "none"
+
+        m = page.evaluate("""() => {
+          const maps = __gmMock.maps;
+          return {
+            n: maps.length,
+            baseType: maps[0].mapTypeId, cmpType: maps[1].mapTypeId,
+            baseZoom: maps[0].getZoom(), cmpZoom: maps[1].getZoom(),
+            baseCenter: [maps[0].getCenter().lat(), maps[0].getCenter().lng()],
+            cmpCenter: [maps[1].getCenter().lat(), maps[1].getCenter().lng()],
+            layers: __gmMock.dataLayers.map(d => d.features.length),
+          };
+        }""")
+        assert m["n"] == 2 and m["baseType"] == "roadmap" and m["cmpType"] == "satellite"
+        assert m["cmpZoom"] == pytest.approx(m["baseZoom"], abs=0.01)
+        assert m["cmpCenter"][0] == pytest.approx(m["baseCenter"][0], abs=1e-6)
+        assert m["cmpCenter"][1] == pytest.approx(m["baseCenter"][1], abs=1e-6)
+        assert m["layers"] == [2210, 2210]
+
+        # The reveal slide has finished: satellite map sits right of the 50% divider,
+        # unblurred, with the transition wired for clip-path + blur.
+        page.wait_for_timeout(1000)
+        cmp_state = page.evaluate("""() => {
+          const m2 = document.getElementById('gmap2');
+          const div = document.getElementById('cmpDivider').getBoundingClientRect();
+          const wr = document.getElementById('mapwrap').getBoundingClientRect();
+          const clip = m2.style.clipPath || m2.style.webkitClipPath || '';
+          const nums = [...clip.matchAll(/([\\d.]+)%/g)].map(x => +x[1]);
+          return {
+            display: getComputedStyle(m2).display, filter: m2.style.filter,
+            split: nums.length ? nums[nums.length - 1] : null,
+            divPct: (div.left - wr.left) / wr.width * 100,
+            transition: m2.style.transition,
+          };
+        }""")
+        assert cmp_state["display"] != "none"
+        assert cmp_state["filter"] in ("blur(0)", "blur(0px)", "")
+        assert cmp_state["split"] == pytest.approx(50, abs=0.5)
+        assert cmp_state["divPct"] == pytest.approx(50, abs=1.5)
+        assert "clip-path" in cmp_state["transition"] and "filter" in cmp_state["transition"]
+
+        # Dragging the divider to the left transfers the satellite view right-to-left
+        # streaming at 32% with a motion blur while moving; it settles unblurred.
+        drag = page.evaluate("""() => {
+          const h = document.getElementById('cmpHandle');
+          const r = document.getElementById('mapwrap').getBoundingClientRect();
+          h.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerId: 7, clientX: r.left + r.width * 0.5, clientY: r.top + r.height / 2}));
+          h.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerId: 7, clientX: r.left + r.width * 0.32, clientY: r.top + r.height / 2}));
+          const m2 = document.getElementById('gmap2');
+          const clip = m2.style.clipPath || m2.style.webkitClipPath || '';
+          const nums = [...clip.matchAll(/([\\d.]+)%/g)].map(x => +x[1]);
+          return {
+            filter: m2.style.filter, split: nums.length ? nums[nums.length - 1] : null,
+            dragging: document.getElementById('mapwrap').classList.contains('cmp-drag'),
+            now: +document.getElementById('cmpHandle').getAttribute('aria-valuenow'),
+          };
+        }""")
+        assert drag["dragging"] is True
+        assert drag["split"] == pytest.approx(32, abs=0.6)
+        assert drag["now"] == pytest.approx(32, abs=1)
+        assert "blur(" in drag["filter"] and drag["filter"] != "blur(0)"
+        page.wait_for_timeout(550)
+        settled = page.evaluate("""() => {
+          const h = document.getElementById('cmpHandle');
+          const m2 = document.getElementById('gmap2');
+          const before = document.getElementById('mapwrap').classList.contains('cmp-drag');
+          h.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerId: 7}));
+          return {filter: m2.style.filter, before,
+                  after: document.getElementById('mapwrap').classList.contains('cmp-drag')};
+        }""")
+        assert settled["filter"] in ("blur(0)", "blur(0px)", "")
+        assert settled["before"] is True and settled["after"] is False
+
+        # Keyboard access moves the divider as well.
+        page.focus("#cmpHandle")
+        page.keyboard.press("Home")
+        assert int(page.locator("#cmpHandle").get_attribute("aria-valuenow")) == 6
+        page.keyboard.press("ArrowRight")
+        assert int(page.locator("#cmpHandle").get_attribute("aria-valuenow")) == 10
+
+        # Zoom buttons and search keep the normal map and satellite layer in sync.
+        z0 = page.evaluate("__gmMock.maps[0].getZoom()")
+        page.click("#zi")
+        zs = page.evaluate("() => [__gmMock.maps[0].getZoom(), __gmMock.maps[1].getZoom()]")
+        assert zs[0] > z0 and zs[1] == pytest.approx(zs[0], abs=0.01)
+        page.fill("#q", "254")
+        page.click("#go")
+        page.wait_for_timeout(600)
+        sync = page.evaluate("""() => {
+          const a = __gmMock.maps[0], b = __gmMock.maps[1];
+          return {za: a.getZoom(), zb: b.getZoom(),
+                  ca: [a.getCenter().lat(), a.getCenter().lng()],
+                  cb: [b.getCenter().lat(), b.getCenter().lng()]};
+        }""")
+        assert sync["zb"] == pytest.approx(sync["za"], abs=0.01)
+        assert sync["cb"][0] == pytest.approx(sync["ca"][0], abs=1e-6)
+        assert sync["cb"][1] == pytest.approx(sync["ca"][1], abs=1e-6)
+        expect(page.locator("#pop")).to_contain_text("Survey no. 254")
+
+        # Parcel highlight from search applies to both the normal and Earth layers.
+        assert page.evaluate("""() => __gmMock.dataLayers.map(d => {
+          const f = d.features.find(f => f.getProperty('parcelIndex') === 642);
+          return !!f && d.overrides.has(f);
+        })""") == [True, True]
+
+        # Legend filter and fill slider restyle both Layers.
+        legend = page.locator(f'#legend .lg[data-k="{record["s"]}"]')
+        legend.click()
+        assert page.evaluate("""() => __gmMock.dataLayers.map(d => {
+          const f = d.features.find(f => f.getProperty('parcelIndex') === 642);
+          return d.styleFor(f).visible;
+        })""") == [False, False]
+        legend.click()
+        assert page.evaluate("""() => __gmMock.dataLayers.map(d => {
+          const f = d.features.find(f => f.getProperty('parcelIndex') === 642);
+          return d.styleFor(f).visible;
+        })""") == [True, True]
+        page.evaluate("""() => {
+          const el = document.getElementById('fo');
+          el.value = '0.3';
+          el.dispatchEvent(new Event('input', {bubbles: true}));
+        }""")
+        assert page.evaluate("""() => __gmMock.dataLayers.map(d => {
+          const f = d.features.find(f => f.getProperty('parcelIndex') === 642);
+          return d.styleFor(f).fillOpacity;
+        })""") == [pytest.approx(0.3, abs=0.011), pytest.approx(0.3, abs=0.011)]
+
+        # Turning compare off slides the Earth layer back right and hides it.
+        page.uncheck("#compare")
+        page.wait_for_timeout(800)
+        expect(page.locator("#mapwrap")).not_to_have_class(re.compile(r"\bcompare\b"))
+        expect(page.locator("#basemapNote")).to_contain_text("Google Maps basemap (Google Map)")
+        hidden = page.evaluate("""() => {
+          const el = document.getElementById('gmap2');
+          return {on: el.classList.contains('on'), display: getComputedStyle(el).display,
+                  filter: el.style.filter, checked: document.getElementById('compare').checked,
+                  maps: __gmMock.maps.length};
+        }""")
+        assert hidden["on"] is False and hidden["display"] == "none"
+        assert hidden["filter"] in ("blur(0)", "blur(0px)", "")
+        assert hidden["checked"] is False
+        assert hidden["maps"] == 2  # the compare map is reused on the next compare
+        page.fill("#q", "254")
+        page.click("#go")
+        expect(page.locator("#pop")).to_contain_text("Survey no. 254")
+        # Re-entering compare reuses the same map and Data layer.
+        page.check("#compare")
+        page.wait_for_timeout(900)
+        assert page.evaluate("__gmMock.maps.length === 2 && __gmMock.dataLayers.length === 2") is True
+
+        # Returning to the plan sheet exits compare and disables the toggle.
+        page.select_option("#basemap", "plan")
+        page.wait_for_function("!document.getElementById('mapwrap').classList.contains('gm')")
+        expect(page.locator("#compare")).to_be_disabled()
+        expect(page.locator("#compare")).not_to_be_checked()
+        expect(page.locator("#compareRow")).to_have_class(re.compile(r"\boff\b"))
+        expect(page.locator("#gray")).to_be_enabled()
+        assert page.locator("#cmpDivider").evaluate("el => getComputedStyle(el).display") == "none"
+        assert errors == []
+        page.close()
+
+
+def test_switching_google_basemap_plays_right_to_left_blur_sweep(context):
+    app = _app(default_basemap="roadmap")
+    calls: list[str] = []
+    _mock_route(context, calls)
+    with serve_flask_app(app) as base:
+        page, errors = _open(context, base)
+        _wait_gm_data(page)
+        page.evaluate("""() => {
+          const sel = document.getElementById('basemap');
+          sel.value = 'google:hybrid';
+          sel.dispatchEvent(new Event('change', {bubbles: true}));
+        }""")
+        cls = page.evaluate("""() => ({
+          swap: document.getElementById('gmap').classList.contains('gm-swap'),
+          sweep: document.getElementById('gmSweep').classList.contains('on'),
+          type: __gmMock.lastMap.mapTypeId,
+        })""")
+        assert cls == {"swap": True, "sweep": True, "type": "hybrid"}
+        page.wait_for_timeout(900)
+        after = page.evaluate("""() => ({
+          swap: document.getElementById('gmap').classList.contains('gm-swap'),
+          sweep: document.getElementById('gmSweep').classList.contains('on'),
+        })""")
+        assert after == {"swap": False, "sweep": False}
+        # Normal mode still uses a single map / data layer.
+        assert page.evaluate("__gmMock.maps.length === 1 && __gmMock.dataLayers.length === 1") is True
+        assert errors == []
+        page.close()

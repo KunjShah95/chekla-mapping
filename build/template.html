@@ -74,9 +74,28 @@
   main{position:relative;overflow:hidden;background:#e9e6df;display:flex;flex-direction:column}
   #mapwrap{position:relative;flex:1;cursor:grab;min-height:0}
   #mapwrap.drag{cursor:grabbing}
-  #gmap{position:absolute;inset:0;z-index:0;display:none;background:#e9e6df}
+  #gmap{position:absolute;inset:0;z-index:0;display:none;background:#e9e6df;transform-origin:50% 50%}
   #mapwrap.gm #gmap{display:block}
   #mapwrap.gm{cursor:default}
+  #gmap2{position:absolute;inset:0;z-index:0;display:none;background:#e9e6df;pointer-events:none;will-change:clip-path,filter;clip-path:inset(0 0 0 100%);-webkit-clip-path:inset(0 0 0 100%)}
+  #mapwrap.gm #gmap2.on{display:block}
+  #mapwrap.gm.cmp-drag{cursor:ew-resize}
+  #gmSweep{position:absolute;inset:0;z-index:0;display:none;pointer-events:none;overflow:hidden}
+  #gmSweep.on{display:block}
+  #gmSweep i{position:absolute;top:-12%;bottom:-12%;left:0;width:36%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.42),rgba(255,255,255,0));-webkit-backdrop-filter:blur(15px);backdrop-filter:blur(15px);animation:gmSweepMove .62s cubic-bezier(.22,.8,.24,1)}
+  @keyframes gmSweepMove{0%{transform:translateX(320%)}100%{transform:translateX(-320%)}}
+  #gmap.gm-swap{animation:gmSwapBlur .62s cubic-bezier(.22,.8,.24,1)}
+  @keyframes gmSwapBlur{0%{filter:blur(9px);transform:translateX(18px) scale(1.015)}100%{filter:blur(0);transform:none}}
+  #cmpDivider{position:absolute;top:0;bottom:0;left:var(--split,50%);z-index:3;display:none;width:0;pointer-events:none}
+  #mapwrap.compare #cmpDivider{display:block}
+  #cmpDivider::before{content:"";position:absolute;top:0;bottom:0;left:-1px;width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 0 16px rgba(0,0,0,.35)}
+  #cmpHandle{position:absolute;left:0;top:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:#fff;color:#1f2328;box-shadow:0 3px 14px rgba(0,0,0,.4);pointer-events:auto;cursor:ew-resize;display:flex;align-items:center;justify-content:center;font-size:15px;letter-spacing:-2px;user-select:none;touch-action:none}
+  #cmpHandle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .cmp-tag{position:absolute;top:62px;z-index:3;display:none;background:rgba(17,24,32,.8);color:#fff;font:600 11.5px/1 "Segoe UI",system-ui,sans-serif;padding:7px 10px;border-radius:999px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none;letter-spacing:.2px}
+  #mapwrap.compare .cmp-tag{display:block}
+  #cmpTagL{left:14px}#cmpTagR{right:14px}
+  .gm-only.off{opacity:.45}
+  .gm-only.off input{cursor:not-allowed}
   svg{width:100%;height:100%;display:block}
   #mapwrap.gm svg{position:relative;z-index:1;pointer-events:none;background:transparent}
   #mapwrap.gm #bg,#mapwrap.gm #parcels{display:none}
@@ -123,7 +142,7 @@
   #app.collapsed{grid-template-columns:0 1fr}
   #app.collapsed aside{visibility:hidden;padding:0;border:0}
   #sbtn{position:absolute;left:14px;top:14px;z-index:4;height:36px;padding:0 12px;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1);display:flex;align-items:center;gap:6px}
-  @media (prefers-reduced-motion:reduce){#app{transition:none}}
+  @media (prefers-reduced-motion:reduce){#app,#gmap2{transition:none!important}#gmap.gm-swap,#gmSweep i{animation:none}}
   @media (max-width:820px){#app.collapsed{grid-template-columns:1fr;grid-template-rows:0 100vh}}
   #tip{position:absolute;pointer-events:none;background:#1f2328;color:#fff;font-size:12.5px;padding:5px 8px;border-radius:6px;transform:translate(12px,12px);display:none;white-space:nowrap;z-index:5}
   #drawer{height:44vh;border-top:1px solid var(--line);background:var(--panel);display:none;flex-direction:column}
@@ -179,6 +198,7 @@
           <option value="plan">Original sheet (plan)</option>
         </select></div>
       <div class="note" id="basemapNote" style="margin:-2px 0 8px">Checking backend for Google Maps…</div>
+      <div class="row gm-only off" id="compareRow"><label><input type="checkbox" id="compare" disabled> Compare Normal map ↔ Google Earth (satellite)</label></div>
       <div class="row plan-only">Original map <input type="range" id="bgo" min="0" max="1" step=".05" value=".7"></div>
       <div class="row">Colour fill <input type="range" id="fo" min="0" max="1" step=".05" value=".55"></div>
       <div class="row"><label><input type="checkbox" id="showlbl" checked> Show numbers when zoomed in</label></div>
@@ -231,6 +251,11 @@
   <main>
     <div id="mapwrap">
       <div id="gmap" aria-hidden="true"></div>
+      <div id="gmap2" aria-hidden="true"></div>
+      <div id="gmSweep" aria-hidden="true"><i></i></div>
+      <div id="cmpDivider" aria-hidden="true"><div id="cmpHandle" role="slider" aria-label="Compare divider between normal map and Google Earth" aria-valuemin="6" aria-valuemax="94" aria-valuenow="50" tabindex="0">◀▶</div></div>
+      <div class="cmp-tag" id="cmpTagL">Normal map</div>
+      <div class="cmp-tag" id="cmpTagR">Google Earth · satellite</div>
       <svg id="svg" class="noocr" xmlns="http://www.w3.org/2000/svg">
         <g id="vp">
           <image id="bg" class="gray" href="data:image/jpeg;base64,__BG__" x="0" y="0" preserveAspectRatio="none" opacity=".7"/>
@@ -301,12 +326,21 @@ const bg = $('bg'); bg.setAttribute('width', D.w); bg.setAttribute('height', D.h
 $('outline').setAttribute('d', D.outline);
 
 // Shared state for the optional Google Maps basemap (initialised below).
-let googleActive = false, googleCfg = null, gmap = null, geoOverlay = null, geoProj = null, geoM = null;
-let googleData = null, googleLoading = null, googleDataLoading = null, googleLoaded = false, googleFailed = false;
+let googleActive = false, googleCfg = null, gmap = null, gmap2 = null, geoOverlay = null, geoProj = null, geoM = null;
+let googleData = null, googleData2 = null, googleGeoJson = null, googleLoading = null, googleDataLoading = null, googleLoaded = false, googleFailed = false;
+let compareActive = false, comparePrevType = 'roadmap', cmpSplit = 50, syncingCompare = false, compareDataLoading = null;
 let gHl = [];
-const gFeatureByParcel = new Map(), gFeaturesBySurvey = new Map();
+const gFeatureByParcel = new Map(), gCompareFeatureByParcel = new Map(), gFeaturesBySurvey = new Map();
 const GM_HL = {strokeColor:'#000', strokeWeight:3, fillOpacity:.9, zIndex:100};
 const GM_HL2 = {strokeColor:'#7a2bb0', strokeWeight:2.4, fillOpacity:.85, zIndex:90};
+function googleLayers(){
+  return [
+    { data: googleData, byParcel: gFeatureByParcel },
+    { data: googleData2, byParcel: gCompareFeatureByParcel },
+  ].filter(x => x.data);
+}
+function refreshGoogleStyles(){ googleLayers().forEach(({ data }) => data.setStyle(styleGoogleFeature)); }
+function revertGoogleHighlights(){ if (!gHl.length) return; googleLayers().forEach(({ data }) => gHl.forEach(f => { try { data.revertStyle(f); } catch (e) {} })); gHl = []; }
 
 // ---- parcels, labels, estimated markers ---------------------------------------------------
 const byMain = new Map(), els = [], estEl = new Map();
@@ -344,7 +378,7 @@ function paint(){
   $('legend').innerHTML = keys.map(k => `<div class="lg ${hidden.has(k)?'off':''}" data-k="${esc(k)}"><span class="sw" style="background:${seen.get(k)[1]}"></span><span>${esc(seen.get(k)[0])}</span><span class="n">${cnt[k].toLocaleString()}</span></div>`).join('')
     + `<div class="lg ${hidden.has('Unnumbered')?'off':''}" data-k="Unnumbered"><span class="sw" style="background:repeating-linear-gradient(45deg,#fff 0 3px,#ddd 3px 6px)"></span><span>${SHORT.Unnumbered}</span><span class="n">${unn} shapes</span></div>`
     + `<div class="lg" style="cursor:default"><span class="sw est"></span><span>Estimated position (no label on sheet)</span><span class="n">${estNos.length}</span></div>`;
-  if (googleData) googleData.setStyle(styleGoogleFeature);
+  if (googleData || googleData2) refreshGoogleStyles();
 }
 $('legend').onclick = e => { const d = e.target.closest('.lg'); if (!d || !d.dataset.k) return; const k = d.dataset.k; hidden.has(k)?hidden.delete(k):hidden.add(k); paint(); };
 $('mode').onchange = e => { mode = e.target.value; hidden.clear(); paint(); };
@@ -541,7 +575,7 @@ const zc = () => { const r=svg.getBoundingClientRect(); return [r.width/2, r.hei
 $('zi').onclick = () => googleActive ? zoomAt(1.6) : zoomAt(1.6, ...zc());
 $('zo').onclick = () => googleActive ? zoomAt(1/1.6) : zoomAt(1/1.6, ...zc());
 $('zf').onclick = () => { if (googleActive) fitGoogleToBounds(D.geo.bounds); else fitAll(); };
-window.addEventListener('resize', () => { apply(); if (gmap && googleActive) google.maps.event.trigger(gmap, 'resize'); });
+window.addEventListener('resize', () => { apply(); if (gmap && googleActive) { google.maps.event.trigger(gmap, 'resize'); if (gmap2) google.maps.event.trigger(gmap2, 'resize'); updateGeoOverlay(); syncCompareMap(); } });
 
 // ---- tooltip ------------------------------------------------------------------------------
 const tip = $('tip');
@@ -570,14 +604,14 @@ svg.addEventListener('pointerleave', ()=> tip.style.display='none');
 let hl = [];
 function clearHl(){
   hl.forEach(e=>e.classList.remove('hl','hl2')); hl=[];
-  if (googleData && gHl.length) { gHl.forEach(f => googleData.revertStyle(f)); gHl = []; }
+  if (gHl.length) revertGoogleHighlights();
 }
 function mark(n, cls){
   (byMain.get(n)||[]).forEach(p => {
     const e = els[p.i]; e.classList.add(cls); e.parentNode.appendChild(e); hl.push(e);
-    if (googleData) {
-      const f = gFeatureByParcel.get(p.i);
-      if (f) { googleData.overrideStyle(f, cls === 'hl2' ? GM_HL2 : GM_HL); gHl.push(f); }
+    for (const { data, byParcel } of googleLayers()) {
+      const f = byParcel.get(p.i);
+      if (f) { data.overrideStyle(f, cls === 'hl2' ? GM_HL2 : GM_HL); gHl.push(f); }
     }
   });
   const g = estEl.get(n); if (g) { g.classList.add('hl'); hl.push(g); }
@@ -671,7 +705,7 @@ $('tbtn').onclick = () => toggleDrawer(!$('drawer').classList.contains('on'));
 $('tclose').onclick = () => toggleDrawer(false);
 
 $('bgo').oninput = e => bg.setAttribute('opacity', e.target.value);
-$('fo').oninput = e => { document.documentElement.style.setProperty('--fo', e.target.value); if (googleData) googleData.setStyle(styleGoogleFeature); };
+$('fo').oninput = e => { document.documentElement.style.setProperty('--fo', e.target.value); if (googleData || googleData2) refreshGoogleStyles(); };
 $('showlbl').onchange = apply;
 $('dmode').onchange = apply;
 function setSide(open){
@@ -679,7 +713,7 @@ function setSide(open){
   const b = $('sbtn'); b.textContent = open ? '⟨ Hide panel' : '☰ Show panel'; b.title = open ? 'Hide sidebar' : 'Show sidebar'; b.setAttribute('aria-expanded', open);
   try { localStorage.setItem('chekhla-side', open ? '1' : '0'); } catch (e) {}
   if (googleActive) {
-    const sync = () => { if (gmap) google.maps.event.trigger(gmap, 'resize'); updateGeoOverlay(); };
+    const sync = () => { if (gmap) google.maps.event.trigger(gmap, 'resize'); if (gmap2) google.maps.event.trigger(gmap2, 'resize'); updateGeoOverlay(); syncCompareMap(); };
     sync(); setTimeout(sync, 230);
     return;
   }
@@ -760,12 +794,15 @@ function onGoogleFeatureMove(e){
   if (de) showTipAt(de.clientX, de.clientY, parcelTip(p));
 }
 function applyGoogleHighlight(n){
-  if (!googleData || n === null || n === undefined) return;
+  const layers = googleLayers();
+  if (!layers.length || n === null || n === undefined) return;
   const r = R[n];
   const members = new Set(); (r ? r.g : []).forEach(g => g.m.forEach(m => m !== n && members.add(m)));
   const setFor = (num, style) => (byMain.get(num) || []).forEach(p => {
-    const f = gFeatureByParcel.get(p.i);
-    if (f) { googleData.overrideStyle(f, style); gHl.push(f); }
+    for (const { data, byParcel } of layers) {
+      const f = byParcel.get(p.i);
+      if (f) { data.overrideStyle(f, style); gHl.push(f); }
+    }
   });
   members.forEach(m => setFor(m, GM_HL2));
   setFor(n, GM_HL);
@@ -792,9 +829,10 @@ async function loadGoogleData(){
     const gj = await res.json();
     if (!window.google || !google.maps || !google.maps.Data) throw new Error('google.maps.Data unavailable');
     const features = (gj.features || []).filter(f => !f.properties || !f.properties.kind || f.properties.kind === 'parcel');
+    googleGeoJson = { type: 'FeatureCollection', features };
     const data = new google.maps.Data();
     data.setStyle(styleGoogleFeature);
-    data.addGeoJson({ type: 'FeatureCollection', features });
+    data.addGeoJson(googleGeoJson);
     data.addListener('click', onGoogleFeatureClick);
     data.addListener('mouseover', onGoogleFeatureOver);
     data.addListener('mousemove', onGoogleFeatureMove);
@@ -803,11 +841,158 @@ async function loadGoogleData(){
     indexGoogleData(data);
     if (gmap) { data.setMap(gmap); if (googleActive) data.setStyle(styleGoogleFeature); }
     applyGoogleHighlight(selectedNo);
+    if (compareActive) ensureCompareData();
   })().catch(err => {
     googleDataLoading = null;
     if (googleActive) setBasemapNote('Google parcel overlay could not load (' + (err && err.message ? err.message : 'error') + '). Showing the Google basemap without parcels.');
   });
   return googleDataLoading;
+}
+
+function ensureCompareData(){
+  if (googleData2 || compareDataLoading) return compareDataLoading;
+  if (!googleGeoJson || !gmap2 || !window.google || !google.maps || !google.maps.Data) return Promise.resolve();
+  compareDataLoading = (async () => {
+    const data = new google.maps.Data();
+    data.setStyle(styleGoogleFeature);
+    data.addGeoJson(googleGeoJson);
+    data.setMap(gmap2);
+    googleData2 = data;
+    gCompareFeatureByParcel.clear();
+    data.forEach(f => {
+      const i = f.getProperty('parcelIndex');
+      if (i !== null && i !== undefined) gCompareFeatureByParcel.set(+i, f);
+    });
+    refreshGoogleStyles();
+    applyGoogleHighlight(selectedNo);
+  })().catch(() => { compareDataLoading = null; });
+  return compareDataLoading;
+}
+
+// ---- Compare mode: Normal map (left) vs Google Earth satellite (right) -----------------------
+function setCompareBlur(px){
+  const el = $('gmap2');
+  if (!el) return;
+  el.style.filter = px > 0.08 ? `blur(${px.toFixed(1)}px)` : 'blur(0)';
+}
+function applyCompareSplit(pct, mode){
+  cmpSplit = Math.max(6, Math.min(94, +pct));
+  wrap.style.setProperty('--split', cmpSplit + '%');
+  const div = $('cmpDivider'); if (div) div.style.left = cmpSplit + '%';
+  const handle = $('cmpHandle'); if (handle) handle.setAttribute('aria-valuenow', Math.round(cmpSplit));
+  const m2 = $('gmap2');
+  if (!m2) return;
+  if (mode === 'animate') {
+    m2.style.transition = 'clip-path .85s cubic-bezier(.22,.8,.24,1), -webkit-clip-path .85s cubic-bezier(.22,.8,.24,1), filter .85s cubic-bezier(.22,.8,.24,1)';
+  } else if (mode === 'instant') {
+    m2.style.transition = 'none';
+  }
+  m2.style.clipPath = `inset(0 0 0 ${cmpSplit}%)`;
+  m2.style.webkitClipPath = `inset(0 0 0 ${cmpSplit}%)`;
+}
+function syncCompareMap(){
+  if (!compareActive || !gmap || !gmap2 || syncingCompare) return;
+  const c = gmap.getCenter(), z = gmap.getZoom();
+  syncingCompare = true;
+  try {
+    if (c) gmap2.panTo(c);
+    if (gmap2.getZoom() !== z) gmap2.setZoom(z);
+  } catch (e) {}
+  syncingCompare = false;
+}
+function ensureCompareMap(){
+  if (gmap2) return gmap2;
+  if (!gmap || !window.google || !google.maps) return null;
+  const el = $('gmap2');
+  el.classList.add('on');
+  el.setAttribute('aria-hidden', 'false');
+  const opts = {
+    center: gmap.getCenter(), zoom: gmap.getZoom(), mapTypeId: 'satellite',
+    disableDefaultUI: true, clickableIcons: false, gestureHandling: 'none',
+    zoomControl: false, mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+  };
+  if (googleCfg && googleCfg.mapId) opts.mapId = googleCfg.mapId;
+  gmap2 = new google.maps.Map(el, opts);
+  google.maps.event.trigger(gmap2, 'resize');
+  return gmap2;
+}
+function playGoogleSwap(){
+  const g = $('gmap'), sweep = $('gmSweep');
+  if (!g || !sweep) return;
+  g.classList.remove('gm-swap'); sweep.classList.remove('on');
+  void g.offsetWidth;
+  g.classList.add('gm-swap'); sweep.classList.add('on');
+  clearTimeout(playGoogleSwap.t);
+  playGoogleSwap.t = setTimeout(() => { g.classList.remove('gm-swap'); sweep.classList.remove('on'); }, 700);
+}
+function setCompareEnabled(on){
+  const row = $('compareRow'), cb = $('compare');
+  if (!row || !cb) return;
+  row.classList.toggle('off', !on);
+  cb.disabled = !on;
+  if (!on && cb.checked) { cb.checked = false; exitCompare({ instant: true, restore: false }); }
+}
+function googleCompareNote(){
+  return 'Comparing Google Map (left) and Google Earth satellite imagery (right). Drag the divider to compare; parcel positions come from an approximate sheet georeference.';
+}
+async function enterCompare(){
+  if (!googleActive || !gmap || compareActive || !googleLoaded) return;
+  comparePrevType = googleActiveType || gmap.getMapTypeId() || 'roadmap';
+  compareActive = true;
+  wrap.classList.add('compare');
+  $('compareRow').classList.remove('off');
+  gmap.setMapTypeId('roadmap');
+  googleActiveType = 'roadmap';
+  updateBasemapUI('google:roadmap');
+  ensureCompareMap();
+  syncCompareMap();
+  setBasemapNote(googleCompareNote());
+  applyCompareSplit(100, 'instant');
+  setCompareBlur(16);
+  void $('gmap2').offsetWidth;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (!compareActive) return;
+  applyCompareSplit(50, 'animate');
+  setCompareBlur(0);
+  if (gmap) google.maps.event.trigger(gmap, 'resize');
+  if (gmap2) google.maps.event.trigger(gmap2, 'resize');
+  syncCompareMap();
+  updateGeoOverlay();
+  await loadGoogleData();
+  if (compareActive) { ensureCompareData(); setTimeout(() => { if (compareActive) setCompareBlur(0); }, 900); }
+}
+function exitCompare(opts){
+  opts = opts || {};
+  if (!compareActive) return;
+  compareActive = false;
+  const instant = !!opts.instant, restore = opts.restore !== false;
+  const m2 = $('gmap2');
+  const finish = () => {
+    if (compareActive) return;
+    wrap.classList.remove('compare');
+    const div = $('cmpDivider'); if (div) div.style.left = '';
+    wrap.style.setProperty('--split', '50%');
+    if (m2) {
+      m2.style.filter = 'blur(0)';
+      m2.classList.remove('on');
+      m2.setAttribute('aria-hidden', 'true');
+    }
+    const cb = $('compare'); if (cb) cb.checked = false;
+    if (restore && googleActive && gmap) {
+      const t = GM_BASEMAPS[comparePrevType] ? comparePrevType : 'roadmap';
+      gmap.setMapTypeId(t);
+      googleActiveType = t;
+      updateBasemapUI('google:' + t);
+      setBasemapNote('Google Maps basemap (' + GM_BASEMAPS[t] + '). Parcel positions come from an approximate sheet georeference.');
+      google.maps.event.trigger(gmap, 'resize');
+      if (gmap2) google.maps.event.trigger(gmap2, 'resize');
+      updateGeoOverlay();
+    }
+  };
+  if (instant || !m2) { finish(); return; }
+  applyCompareSplit(100, 'animate');
+  setCompareBlur(12);
+  setTimeout(finish, 560);
 }
 
 function updateGeoOverlay(){
@@ -827,8 +1012,9 @@ function updateGeoOverlay(){
 
 function activateGoogle(type){
   const typeId = GM_BASEMAPS[type] ? type : 'roadmap';
-  googleActiveType = typeId;
   const wasActive = googleActive;
+  const prevType = googleActiveType;
+  googleActiveType = typeId;
   const viewBox = (!wasActive && planFitted) ? [(-tx)/k, (-ty)/k, (svg.getBoundingClientRect().width - tx)/k, (svg.getBoundingClientRect().height - ty)/k] : null;
   if (!gmap) {
     googleActive = true;
@@ -849,28 +1035,34 @@ function activateGoogle(type){
     geoOverlay.draw = function(){ geoProj = this.getProjection ? this.getProjection() : null; if (googleActive) updateGeoOverlay(); };
     geoOverlay.onRemove = function(){};
     geoOverlay.setMap(gmap);
-    ['bounds_changed', 'idle', 'projection_changed'].forEach(ev => gmap.addListener(ev, () => { if (googleActive) updateGeoOverlay(); }));
+    ['bounds_changed', 'idle', 'projection_changed'].forEach(ev => gmap.addListener(ev, () => { if (googleActive) { updateGeoOverlay(); syncCompareMap(); } }));
   } else {
     googleActive = true;
     wrap.classList.add('gm');
+    if (wasActive && !compareActive && prevType && prevType !== typeId) playGoogleSwap();
     gmap.setMapTypeId(typeId);
     google.maps.event.trigger(gmap, 'resize');
-    if (googleData) googleData.setStyle(styleGoogleFeature);
+    if (gmap2) google.maps.event.trigger(gmap2, 'resize');
+    if (googleData || googleData2) refreshGoogleStyles();
+    syncCompareMap();
   }
   if (!googleData) loadGoogleData();
   googleActive = true;
   wrap.classList.add('gm');
   $('gmap').setAttribute('aria-hidden', 'false');
   setPlanControls(false);
+  setCompareEnabled(true);
   if (!wasActive) {
     if (viewBox && viewBox.every(isFinite) && viewBox[2] > viewBox[0] && viewBox[3] > viewBox[1]) fitGoogleToDBounds(viewBox, 0);
     else fitGoogleToBounds(D.geo.bounds);
   }
   updateGeoOverlay();
-  setTimeout(() => { if (gmap && googleActive) { google.maps.event.trigger(gmap, 'resize'); updateGeoOverlay(); } }, 80);
+  setTimeout(() => { if (gmap && googleActive) { google.maps.event.trigger(gmap, 'resize'); updateGeoOverlay(); syncCompareMap(); } }, 80);
 }
 function deactivateGoogle(){
   if (!googleActive) { updateBasemapUI('plan'); return; }
+  exitCompare({ instant: true, restore: false });
+  setCompareEnabled(false);
   const box = googleViewToDBounds();
   googleActive = false;
   wrap.classList.remove('gm');
@@ -921,6 +1113,7 @@ function loadGoogleMaps(cfg){
 }
 async function setBasemap(value){
   const v = value || 'plan';
+  if (compareActive) exitCompare({ instant: true, restore: false });
   if (v === 'plan') {
     deactivateGoogle();
     updateBasemapUI('plan');
@@ -953,6 +1146,69 @@ async function setBasemap(value){
   }
 }
 $('basemap').addEventListener('change', e => { setBasemap(e.target.value); });
+$('compare').addEventListener('change', e => {
+  if (e.target.checked) {
+    if (!googleActive) { e.target.checked = false; return; }
+    enterCompare();
+  } else {
+    exitCompare();
+  }
+});
+let cmpDrag = null, cmpLastX = 0, cmpLastT = 0, cmpBlurTimer = null;
+$('cmpHandle').addEventListener('pointerdown', e => {
+  if (!compareActive) return;
+  e.preventDefault(); e.stopPropagation();
+  cmpDrag = { id: e.pointerId };
+  cmpLastX = e.clientX; cmpLastT = performance.now();
+  try { $('cmpHandle').setPointerCapture(e.pointerId); } catch (err) {}
+  wrap.classList.add('cmp-drag');
+  clearTimeout(cmpBlurTimer);
+  setCompareBlur(0);
+});
+$('cmpHandle').addEventListener('pointermove', e => {
+  if (!cmpDrag || e.pointerId !== cmpDrag.id) return;
+  const r = wrap.getBoundingClientRect();
+  if (!r.width) return;
+  const pct = ((e.clientX - r.left) / r.width) * 100;
+  const now = performance.now(), dt = Math.max(1, now - cmpLastT);
+  const vx = (e.clientX - cmpLastX) / dt;
+  cmpLastX = e.clientX; cmpLastT = now;
+  applyCompareSplit(pct, 'instant');
+  setCompareBlur(Math.min(14, Math.abs(vx) * 18));
+  clearTimeout(cmpBlurTimer);
+  cmpBlurTimer = setTimeout(() => {
+    const el = $('gmap2');
+    if (!el) return;
+    el.style.transition = 'filter .35s ease-out';
+    setCompareBlur(0);
+  }, 60);
+});
+function endCompareDrag(){
+  if (!cmpDrag) return;
+  cmpDrag = null;
+  wrap.classList.remove('cmp-drag');
+  const el = $('gmap2');
+  if (el) { el.style.transition = 'filter .35s ease-out'; setCompareBlur(0); }
+}
+$('cmpHandle').addEventListener('pointerup', endCompareDrag);
+$('cmpHandle').addEventListener('pointercancel', endCompareDrag);
+$('cmpHandle').addEventListener('keydown', e => {
+  if (!compareActive) return;
+  let d = 0;
+  if (e.key === 'ArrowLeft') d = -4;
+  else if (e.key === 'ArrowRight') d = 4;
+  else if (e.key === 'Home') d = 6 - cmpSplit;
+  else if (e.key === 'End') d = 94 - cmpSplit;
+  if (!d) return;
+  e.preventDefault();
+  applyCompareSplit(cmpSplit + d, 'instant');
+  const el = $('gmap2');
+  if (el) {
+    el.style.transition = 'filter .35s ease-out';
+    setCompareBlur(4);
+    setTimeout(() => { if (compareActive) setCompareBlur(0); }, 130);
+  }
+});
 
 async function initBackend(){
   let cfg = null;
