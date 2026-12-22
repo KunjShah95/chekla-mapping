@@ -74,8 +74,17 @@
   main{position:relative;overflow:hidden;background:#e9e6df;display:flex;flex-direction:column}
   #mapwrap{position:relative;flex:1;cursor:grab;min-height:0}
   #mapwrap.drag{cursor:grabbing}
+  #gmap{position:absolute;inset:0;z-index:0;display:none;background:#e9e6df}
+  #mapwrap.gm #gmap{display:block}
+  #mapwrap.gm{cursor:default}
   svg{width:100%;height:100%;display:block}
+  #mapwrap.gm svg{position:relative;z-index:1;pointer-events:none;background:transparent}
+  #mapwrap.gm #bg,#mapwrap.gm #parcels{display:none}
+  #mapwrap.gm .em{pointer-events:auto}
+  .zoombox,#tbtn,#sbtn{z-index:4}
   #bg.gray{filter:grayscale(1) contrast(1.15)}
+  .plan-only.off{opacity:.45}
+  .plan-only.off input{cursor:not-allowed}
   .p{stroke:#3a3a3a;stroke-width:.35;vector-effect:non-scaling-stroke;fill-opacity:var(--fo,.55)}
   .p:hover{stroke:#000;stroke-width:1.6}
   .p.un{fill:transparent;stroke:#555;stroke-opacity:.5}
@@ -165,7 +174,12 @@
       <div class="stats" id="stats"></div>
 
       <h2>View</h2>
-      <div class="row">Original map <input type="range" id="bgo" min="0" max="1" step=".05" value=".7"></div>
+      <div class="row"><b style="font-weight:600">Base map</b>
+        <select id="basemap" style="flex:1" disabled>
+          <option value="plan">Original sheet (plan)</option>
+        </select></div>
+      <div class="note" id="basemapNote" style="margin:-2px 0 8px">Checking backend for Google Maps…</div>
+      <div class="row plan-only">Original map <input type="range" id="bgo" min="0" max="1" step=".05" value=".7"></div>
       <div class="row">Colour fill <input type="range" id="fo" min="0" max="1" step=".05" value=".55"></div>
       <div class="row"><label><input type="checkbox" id="showlbl" checked> Show numbers when zoomed in</label></div>
       <div class="row">Data on map
@@ -177,7 +191,7 @@
         </select></div>
       <div class="note">Summary: status and the 7/12, Closed and e-Milkat flags with counts. All data adds every hissa entry and its lists, NA amalgamations, the OCR check, and for estimated circles, where they were placed.</div>
       <div class="row"><label><input type="checkbox" id="showest" checked> Show estimated positions</label></div>
-      <div class="row"><label><input type="checkbox" id="gray" checked> Grey-out original map colours</label></div>
+      <div class="row plan-only"><label><input type="checkbox" id="gray" checked> Grey-out original map colours</label></div>
       <div class="row"><label><input type="checkbox" id="showocr"> Show every OCR reading on the map</label></div>
       <div class="note" id="ocrlegend" style="display:none;line-height:1.8">
         <span class="v-match">■ matches PDF text</span> · <span class="v-partial">■ partly matches</span> · <span class="v-differs">■ differs</span> ·
@@ -197,7 +211,7 @@
 
       <h2>Notes</h2>
       <div class="note">
-        The sheet isn't georeferenced, so shapes are relative, not surveyed. The sheet labels whole survey numbers only, not hissas, so hissa details are attached to every parcel of that number.
+        The Google Maps basemap places the parcels using an approximate georeference of the CHEKHLA.pdf sheet (registered to the AUDA DP 2021 part sheet). It is a viewing aid, not a cadastral survey. The sheet labels whole survey numbers only, not hissas, so hissa details are attached to every parcel of that number.
         Where a line was missing between two numbers (mostly in the gamtal), the area was split between them. "/P" labels are part-plots.
         Gujarati entries are shown as recorded, with an English transliteration (પૈકી = part).
       </div>
@@ -216,6 +230,7 @@
   </aside>
   <main>
     <div id="mapwrap">
+      <div id="gmap" aria-hidden="true"></div>
       <svg id="svg" class="noocr" xmlns="http://www.w3.org/2000/svg">
         <g id="vp">
           <image id="bg" class="gray" href="data:image/jpeg;base64,__BG__" x="0" y="0" preserveAspectRatio="none" opacity=".7"/>
@@ -285,6 +300,14 @@ const svg = $('svg'), vp = $('vp'), wrap = $('mapwrap');
 const bg = $('bg'); bg.setAttribute('width', D.w); bg.setAttribute('height', D.h);
 $('outline').setAttribute('d', D.outline);
 
+// Shared state for the optional Google Maps basemap (initialised below).
+let googleActive = false, googleCfg = null, gmap = null, geoOverlay = null, geoProj = null, geoM = null;
+let googleData = null, googleLoading = null, googleDataLoading = null, googleLoaded = false, googleFailed = false;
+let gHl = [];
+const gFeatureByParcel = new Map(), gFeaturesBySurvey = new Map();
+const GM_HL = {strokeColor:'#000', strokeWeight:3, fillOpacity:.9, zIndex:100};
+const GM_HL2 = {strokeColor:'#7a2bb0', strokeWeight:2.4, fillOpacity:.85, zIndex:90};
+
 // ---- parcels, labels, estimated markers ---------------------------------------------------
 const byMain = new Map(), els = [], estEl = new Map();
 const fP = document.createDocumentFragment(), fL = document.createDocumentFragment(), fE = document.createDocumentFragment();
@@ -321,6 +344,7 @@ function paint(){
   $('legend').innerHTML = keys.map(k => `<div class="lg ${hidden.has(k)?'off':''}" data-k="${esc(k)}"><span class="sw" style="background:${seen.get(k)[1]}"></span><span>${esc(seen.get(k)[0])}</span><span class="n">${cnt[k].toLocaleString()}</span></div>`).join('')
     + `<div class="lg ${hidden.has('Unnumbered')?'off':''}" data-k="Unnumbered"><span class="sw" style="background:repeating-linear-gradient(45deg,#fff 0 3px,#ddd 3px 6px)"></span><span>${SHORT.Unnumbered}</span><span class="n">${unn} shapes</span></div>`
     + `<div class="lg" style="cursor:default"><span class="sw est"></span><span>Estimated position (no label on sheet)</span><span class="n">${estNos.length}</span></div>`;
+  if (googleData) googleData.setStyle(styleGoogleFeature);
 }
 $('legend').onclick = e => { const d = e.target.closest('.lg'); if (!d || !d.dataset.k) return; const k = d.dataset.k; hidden.has(k)?hidden.delete(k):hidden.add(k); paint(); };
 $('mode').onchange = e => { mode = e.target.value; hidden.clear(); paint(); };
@@ -413,15 +437,55 @@ $('sv').textContent = D.sv.join('  ');
 function showTab(t){ document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on', b.dataset.t===t)); document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on', p.id===t)); }
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTab(b.dataset.t));
 
+// ---- geo helpers (shared by the plan view and the Google Maps basemap) ---------------------
+function dToLatLng(x, y){
+  const g = D.geo;
+  if (!g) return null;
+  return { lat: g.lat[0]*x + g.lat[1]*y + g.lat[2], lng: g.lon[0]*x + g.lon[1]*y + g.lon[2] };
+}
+function latLngToD(lat, lng){
+  const g = D.geo, a = g.lon[0], b = g.lon[1], d = g.lat[0], e = g.lat[1], det = a*e - b*d;
+  const u = lng - g.lon[2], v = lat - g.lat[2];
+  return [(e*u - b*v)/det, (-d*u + a*v)/det];
+}
+function dBoundsToLatLngBounds(x0, y0, x1, y1){
+  const cs = [[x0,y0],[x1,y0],[x1,y1],[x0,y1]].map(([x,y]) => dToLatLng(x,y));
+  return new google.maps.LatLngBounds({
+    north: Math.max(...cs.map(c => c.lat)), south: Math.min(...cs.map(c => c.lat)),
+    east: Math.max(...cs.map(c => c.lng)), west: Math.min(...cs.map(c => c.lng)),
+  });
+}
+function geoLatLngBounds(b){
+  return new google.maps.LatLngBounds({ north: b.north, south: b.south, east: b.east, west: b.west });
+}
+function fitGoogleToDBounds(box, pad=24){ if (gmap) gmap.fitBounds(dBoundsToLatLngBounds(...box), pad); }
+function fitGoogleToBounds(bounds, pad=24){ if (gmap) gmap.fitBounds(geoLatLngBounds(bounds), pad); }
+function googleViewToDBounds(){
+  if (!gmap || !window.google || !google.maps || !gmap.getBounds) return null;
+  const b = gmap.getBounds();
+  if (!b) return null;
+  const ne = b.getNorthEast(), sw = b.getSouthWest();
+  const pts = [[ne.lat(), ne.lng()], [ne.lat(), sw.lng()], [sw.lat(), sw.lng()], [sw.lat(), ne.lng()]].map(([la,lo]) => latLngToD(la,lo));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
 // ---- pan / zoom ---------------------------------------------------------------------------
-let k=1, tx=0, ty=0;
+let k=1, tx=0, ty=0, planFitted=false;
 let popAt = null;
+function dToScreen(x, y){
+  if (googleActive) {
+    if (!geoM) return [NaN, NaN];
+    return [geoM[0]*x + geoM[2]*y + geoM[4], geoM[1]*x + geoM[3]*y + geoM[5]];
+  }
+  return [x*k + tx, y*k + ty];
+}
 function placePop(){
   const pop = $('pop'), pin = $('pin');
   if (!popAt || !pop.classList.contains('on')) { pin.style.display='none'; return; }
   const W = wrap.clientWidth, H = wrap.clientHeight;
-  const sx = popAt[0]*k + tx, sy = popAt[1]*k + ty;
-  pin.style.display = (sx<0||sy<0||sx>W||sy>H) ? 'none' : 'block'; pin.style.left = sx+'px'; pin.style.top = sy+'px';
+  const [sx, sy] = dToScreen(popAt[0], popAt[1]);
+  pin.style.display = (!isFinite(sx)||!isFinite(sy)||sx<0||sy<0||sx>W||sy>H) ? 'none' : 'block'; pin.style.left = sx+'px'; pin.style.top = sy+'px';
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
   let left = sx + 18, top = sy - ph/2;
   if (left + pw > W - 12) left = sx - pw - 18;
@@ -431,25 +495,35 @@ function placePop(){
 }
 function showPop(at, html){ popAt = at; const pop = $('pop'); pop.innerHTML = `<button class="x" aria-label="Close">×</button>` + html; pop.classList.add('on'); placePop(); }
 function hidePop(){ $('pop').classList.remove('on'); placePop(); }
-function apply(){
-  vp.setAttribute('transform', `translate(${tx},${ty}) scale(${k})`);
-  svg.classList.toggle('nolbl', !($('showlbl').checked && k > 2.2));
+function applyVisual(z){
+  svg.classList.toggle('nolbl', !($('showlbl').checked && z > 2.2));
   const dm = $('dmode').value;
-  const lvl = dm==='off' ? 0 : dm==='sum' ? 2 : dm==='full' ? 3 : (k > 9 ? 3 : k > 4.5 ? 2 : 0);
+  const lvl = dm==='off' ? 0 : dm==='sum' ? 2 : dm==='full' ? 3 : (z > 9 ? 3 : z > 4.5 ? 2 : 0);
   svg.classList.toggle('z2', lvl >= 2); svg.classList.toggle('z3', lvl >= 3);
+}
+function apply(){
+  if (googleActive) { updateGeoOverlay(); return; }
+  vp.setAttribute('transform', `translate(${tx},${ty}) scale(${k})`);
+  applyVisual(k);
   placePop();
 }
 function fitBox(x0,y0,x1,y1,pad=40,maxK=12){
   const r = svg.getBoundingClientRect();
   k = Math.min((r.width-2*pad)/(x1-x0||1), (r.height-2*pad)/(y1-y0||1), maxK);
-  tx = r.width/2 - k*(x0+x1)/2; ty = r.height/2 - k*(y0+y1)/2; apply();
+  tx = r.width/2 - k*(x0+x1)/2; ty = r.height/2 - k*(y0+y1)/2;
+  planFitted = true;
+  apply();
 }
 const fitAll = () => fitBox(0,0,D.w,D.h,20);
-function zoomAt(f, cx, cy){ const nk=Math.max(.3,Math.min(40,k*f)); tx = cx-(cx-tx)*nk/k; ty = cy-(cy-ty)*nk/k; k=nk; apply(); }
-svg.addEventListener('wheel', e => { e.preventDefault(); const r=svg.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*0.0015), e.clientX-r.left, e.clientY-r.top); }, {passive:false});
+function zoomAt(f, cx, cy){
+  if (googleActive) { if (gmap) gmap.setZoom((gmap.getZoom() || 12) + Math.log2(f)); return; }
+  const nk=Math.max(.3,Math.min(40,k*f)); tx = cx-(cx-tx)*nk/k; ty = cy-(cy-ty)*nk/k; k=nk; apply();
+}
+svg.addEventListener('wheel', e => { if (googleActive) return; e.preventDefault(); const r=svg.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*0.0015), e.clientX-r.left, e.clientY-r.top); }, {passive:false});
 let drag=null, moved=false;
-svg.addEventListener('pointerdown', e => { drag={x:e.clientX,y:e.clientY,tx,ty}; moved=false; wrap.classList.add('drag'); svg.setPointerCapture(e.pointerId); });
+svg.addEventListener('pointerdown', e => { if (googleActive) { moved=false; return; } drag={x:e.clientX,y:e.clientY,tx,ty}; moved=false; wrap.classList.add('drag'); svg.setPointerCapture(e.pointerId); });
 svg.addEventListener('pointermove', e => {
+  if (googleActive) return;
   if (drag){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>3) moved=true; tx=drag.tx+dx; ty=drag.ty+dy; apply(); }
   tipMove(e);
 });
@@ -459,44 +533,70 @@ svg.addEventListener('pointerup', e => {
   const hit = document.elementsFromPoint(e.clientX,e.clientY);
   const em = hit.find(x => x.closest && x.closest('.em'));
   if (em) { select(+em.closest('.em').dataset.n, false); return; }
+  if (googleActive) return;
   const el = hit.find(x => x.classList && x.classList.contains('p'));
   if (el) clickParcel(D.parcels[+el.dataset.i]);
 });
 const zc = () => { const r=svg.getBoundingClientRect(); return [r.width/2, r.height/2]; };
-$('zi').onclick = () => zoomAt(1.6, ...zc());
-$('zo').onclick = () => zoomAt(1/1.6, ...zc());
-$('zf').onclick = fitAll;
-window.addEventListener('resize', apply);
+$('zi').onclick = () => googleActive ? zoomAt(1.6) : zoomAt(1.6, ...zc());
+$('zo').onclick = () => googleActive ? zoomAt(1/1.6) : zoomAt(1/1.6, ...zc());
+$('zf').onclick = () => { if (googleActive) fitGoogleToBounds(D.geo.bounds); else fitAll(); };
+window.addEventListener('resize', () => { apply(); if (gmap && googleActive) google.maps.event.trigger(gmap, 'resize'); });
 
 // ---- tooltip ------------------------------------------------------------------------------
 const tip = $('tip');
+function parcelTip(p){
+  const r = p.m.length && R[p.m[0]];
+  return !p.m.length ? 'No survey number on sheet' : `${p.l} · ${SHORT[r?r.s:'Not in workbook']}` + (r ? ` · ${r.h.length} hissa entr${r.h.length===1?'y':'ies'}` : '') + (p.o && p.o[0] ? ` · OCR "${p.o[0]}" ${VL[p.o[2]]}` : '');
+}
+function showTipAt(clientX, clientY, txt){
+  if (!txt) { tip.style.display='none'; return; }
+  const r = wrap.getBoundingClientRect();
+  tip.textContent = txt; tip.style.left=(clientX-r.left)+'px'; tip.style.top=(clientY-r.top)+'px'; tip.style.display='block';
+}
 function tipMove(e){
   if (drag) { tip.style.display='none'; return; }
   const em = e.target.closest && e.target.closest('.em');
   const p = e.target.classList && e.target.classList.contains('p') ? D.parcels[+e.target.dataset.i] : null;
   let txt = '';
   if (em) { const n=+em.dataset.n; txt = `${n} · estimated position · ${SHORT[R[n].s]}`; }
-  else if (p) { const r = p.m.length && R[p.m[0]]; txt = !p.m.length ? 'No survey number on sheet' : `${p.l} · ${SHORT[r?r.s:'Not in workbook']}` + (r ? ` · ${r.h.length} hissa entr${r.h.length===1?'y':'ies'}` : '') + (p.o && p.o[0] ? ` · OCR "${p.o[0]}" ${VL[p.o[2]]}` : ''); }
+  else if (p) txt = parcelTip(p);
   if (!txt) { tip.style.display='none'; return; }
-  const r = wrap.getBoundingClientRect();
-  tip.textContent = txt; tip.style.left=(e.clientX-r.left)+'px'; tip.style.top=(e.clientY-r.top)+'px'; tip.style.display='block';
+  showTipAt(e.clientX, e.clientY, txt);
 }
 svg.addEventListener('pointerleave', ()=> tip.style.display='none');
 
 // ---- selection ----------------------------------------------------------------------------
 let hl = [];
-function clearHl(){ hl.forEach(e=>e.classList.remove('hl','hl2')); hl=[]; }
+function clearHl(){
+  hl.forEach(e=>e.classList.remove('hl','hl2')); hl=[];
+  if (googleData && gHl.length) { gHl.forEach(f => googleData.revertStyle(f)); gHl = []; }
+}
 function mark(n, cls){
-  (byMain.get(n)||[]).forEach(p => { const e = els[p.i]; e.classList.add(cls); e.parentNode.appendChild(e); hl.push(e); });
+  (byMain.get(n)||[]).forEach(p => {
+    const e = els[p.i]; e.classList.add(cls); e.parentNode.appendChild(e); hl.push(e);
+    if (googleData) {
+      const f = gFeatureByParcel.get(p.i);
+      if (f) { googleData.overrideStyle(f, cls === 'hl2' ? GM_HL2 : GM_HL); gHl.push(f); }
+    }
+  });
   const g = estEl.get(n); if (g) { g.classList.add('hl'); hl.push(g); }
 }
+function clickUnnamed(p){
+  clearHl();
+  selectedNo = null;
+  els[p.i].classList.add('hl'); hl=[els[p.i]];
+  $('info').innerHTML = '<span class="note">This shape has no survey number on the sheet. It may be a road, water body, gamtal plot or sliver.</span>';
+  showPop([p.x,p.y], '<div class="no">No survey number</div><div class="note" style="margin-top:4px">This shape has no number printed on the sheet. It may be a road, water body, gamtal plot or sliver.</div>');
+}
 function clickParcel(p){
-  if (!p.m.length) { clearHl(); els[p.i].classList.add('hl'); hl=[els[p.i]]; $('info').innerHTML = '<span class="note">This shape has no survey number on the sheet. It may be a road, water body, gamtal plot or sliver.</span>'; showPop([p.x,p.y], '<div class="no">No survey number</div><div class="note" style="margin-top:4px">This shape has no number printed on the sheet. It may be a road, water body, gamtal plot or sliver.</div>'); return; }
+  if (!p.m.length) { clickUnnamed(p); return; }
   select(p.m[0], false, p);
 }
 const yn = (v, name, c) => `<div class="flag ${v==='Yes'?'y':''}">${name}<b>${esc(v)}${c?` · ${c}`:''}</b></div>`;
 function select(n, zoom, clicked){
   clearHl();
+  selectedNo = n;
   if (location.hash !== '#'+n) history.replaceState(null, '', '#'+n);
   const r = R[n], ps = byMain.get(n) || [];
   if (!r && !ps.length){ $('info').innerHTML = `<div class="no">${n}</div><span class="note">Not in the workbook and not on the map.</span>`; return; }
@@ -543,7 +643,11 @@ function select(n, zoom, clicked){
     let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
     const add = (a,b,c,d) => { x0=Math.min(x0,a); y0=Math.min(y0,b); x1=Math.max(x1,c); y1=Math.max(y1,d); };
     ps.forEach(p => add(...p.b)); if (r && r.est && !ps.length) add(r.est[0]-10, r.est[1]-10, r.est[0]+10, r.est[1]+10);
-    if (x0 < 1e9) { const pad = Math.max(60, x1-x0, y1-y0); fitBox(x0-pad/2,y0-pad/2,x1+pad/2,y1+pad/2,40,10); }
+    if (x0 < 1e9) {
+      const pad = Math.max(60, x1-x0, y1-y0);
+      if (googleActive && gmap) fitGoogleToDBounds([x0-pad/2, y0-pad/2, x1+pad/2, y1+pad/2], 40);
+      else fitBox(x0-pad/2,y0-pad/2,x1+pad/2,y1+pad/2,40,10);
+    }
   }
 }
 function doSearch(){ const v = $('q').value.match(/\d+/); if (v) select(+v[0], true); }
@@ -567,14 +671,19 @@ $('tbtn').onclick = () => toggleDrawer(!$('drawer').classList.contains('on'));
 $('tclose').onclick = () => toggleDrawer(false);
 
 $('bgo').oninput = e => bg.setAttribute('opacity', e.target.value);
-$('fo').oninput = e => document.documentElement.style.setProperty('--fo', e.target.value);
+$('fo').oninput = e => { document.documentElement.style.setProperty('--fo', e.target.value); if (googleData) googleData.setStyle(styleGoogleFeature); };
 $('showlbl').onchange = apply;
 $('dmode').onchange = apply;
 function setSide(open){
-  const r0 = svg.getBoundingClientRect(), cx = (r0.width/2 - tx)/k, cy = (r0.height/2 - ty)/k;
   $('app').classList.toggle('collapsed', !open);
   const b = $('sbtn'); b.textContent = open ? '⟨ Hide panel' : '☰ Show panel'; b.title = open ? 'Hide sidebar' : 'Show sidebar'; b.setAttribute('aria-expanded', open);
   try { localStorage.setItem('chekhla-side', open ? '1' : '0'); } catch (e) {}
+  if (googleActive) {
+    const sync = () => { if (gmap) google.maps.event.trigger(gmap, 'resize'); updateGeoOverlay(); };
+    sync(); setTimeout(sync, 230);
+    return;
+  }
+  const r0 = svg.getBoundingClientRect(), cx = (r0.width/2 - tx)/k, cy = (r0.height/2 - ty)/k;
   const keep = () => { const r = svg.getBoundingClientRect(); tx = r.width/2 - cx*k; ty = r.height/2 - cy*k; apply(); };
   keep(); setTimeout(keep, 230);
 }
@@ -590,8 +699,301 @@ function fromHash(){ const m = location.hash.match(/^#(\d+)$/); if (m) select(+m
 window.addEventListener('hashchange', fromHash);
 window.select = select;
 
+// ---- Google Maps basemap (configured by the Python backend) --------------------------------
+const GM_BASEMAPS = { roadmap: 'Google Map', satellite: 'Google Satellite', hybrid: 'Google Hybrid', terrain: 'Google Terrain' };
+let mapGeoUrl = 'api/map/geojson', googleAbort = null, selectedNo = null, googleActiveType = null;
+function setBasemapNote(text){ $('basemapNote').textContent = text; }
+function updateBasemapUI(value){ $('basemap').value = value; }
+function setPlanControls(on){
+  document.querySelectorAll('.plan-only').forEach(el => {
+    el.classList.toggle('off', !on);
+    el.querySelectorAll('input').forEach(i => { i.disabled = !on; });
+  });
+}
+function disableExternalBasemaps(){
+  const sel = $('basemap');
+  sel.querySelectorAll('option').forEach(o => { if (o.value.startsWith('google:')) o.disabled = true; });
+  if (sel.value.startsWith('google:')) sel.value = 'plan';
+}
+function enableExternalBasemaps(){
+  if (googleFailed) return;
+  $('basemap').querySelectorAll('option').forEach(o => { if (o.value.startsWith('google:')) o.disabled = false; });
+}
+
+function styleGoogleFeature(feature){
+  const kind = feature.getProperty('kind');
+  if (kind && kind !== 'parcel') return { visible: false, clickable: false };
+  const survey = feature.getProperty('survey');
+  if (survey === null || survey === undefined) {
+    if (hidden.has('Unnumbered')) return { visible: false };
+    return { fillOpacity: 0, strokeColor: '#555', strokeOpacity: .5, strokeWeight: 1, clickable: true, visible: true };
+  }
+  const [key,, col] = classOf(+survey);
+  if (hidden.has(key)) return { visible: false };
+  const fo = parseFloat(css('--fo'));
+  return {
+    fillColor: col, fillOpacity: isFinite(fo) ? fo : .55,
+    strokeColor: '#3a3a3a', strokeWeight: .8, strokeOpacity: .95,
+    clickable: true, visible: true,
+  };
+}
+function googleFeatureParcel(f){
+  const i = f.getProperty('parcelIndex');
+  return (i !== null && i !== undefined) ? D.parcels[+i] : null;
+}
+function onGoogleFeatureClick(e){
+  const p = googleFeatureParcel(e.feature);
+  if (!p) return;
+  if (!p.m.length) { clickUnnamed(p); return; }
+  select(p.m[0], false, p);
+}
+function onGoogleFeatureOver(e){
+  const p = googleFeatureParcel(e.feature);
+  if (!p) return;
+  const de = e.domEvent;
+  if (de) showTipAt(de.clientX, de.clientY, parcelTip(p));
+}
+function onGoogleFeatureMove(e){
+  const p = googleFeatureParcel(e.feature);
+  if (!p) return;
+  const de = e.domEvent;
+  if (de) showTipAt(de.clientX, de.clientY, parcelTip(p));
+}
+function applyGoogleHighlight(n){
+  if (!googleData || n === null || n === undefined) return;
+  const r = R[n];
+  const members = new Set(); (r ? r.g : []).forEach(g => g.m.forEach(m => m !== n && members.add(m)));
+  const setFor = (num, style) => (byMain.get(num) || []).forEach(p => {
+    const f = gFeatureByParcel.get(p.i);
+    if (f) { googleData.overrideStyle(f, style); gHl.push(f); }
+  });
+  members.forEach(m => setFor(m, GM_HL2));
+  setFor(n, GM_HL);
+}
+function indexGoogleData(data){
+  data.forEach(f => {
+    const kind = f.getProperty('kind');
+    if (kind && kind !== 'parcel') return;
+    const i = f.getProperty('parcelIndex');
+    if (i !== null && i !== undefined) gFeatureByParcel.set(+i, f);
+    const s = f.getProperty('survey');
+    if (s !== null && s !== undefined) {
+      const n = +s;
+      if (!gFeaturesBySurvey.has(n)) gFeaturesBySurvey.set(n, []);
+      gFeaturesBySurvey.get(n).push(f);
+    }
+  });
+}
+async function loadGoogleData(){
+  if (googleData || googleDataLoading) return googleDataLoading;
+  googleDataLoading = (async () => {
+    const res = await fetch(new URL(mapGeoUrl, location.href), { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const gj = await res.json();
+    if (!window.google || !google.maps || !google.maps.Data) throw new Error('google.maps.Data unavailable');
+    const features = (gj.features || []).filter(f => !f.properties || !f.properties.kind || f.properties.kind === 'parcel');
+    const data = new google.maps.Data();
+    data.setStyle(styleGoogleFeature);
+    data.addGeoJson({ type: 'FeatureCollection', features });
+    data.addListener('click', onGoogleFeatureClick);
+    data.addListener('mouseover', onGoogleFeatureOver);
+    data.addListener('mousemove', onGoogleFeatureMove);
+    data.addListener('mouseout', () => { tip.style.display = 'none'; });
+    googleData = data;
+    indexGoogleData(data);
+    if (gmap) { data.setMap(gmap); if (googleActive) data.setStyle(styleGoogleFeature); }
+    applyGoogleHighlight(selectedNo);
+  })().catch(err => {
+    googleDataLoading = null;
+    if (googleActive) setBasemapNote('Google parcel overlay could not load (' + (err && err.message ? err.message : 'error') + '). Showing the Google basemap without parcels.');
+  });
+  return googleDataLoading;
+}
+
+function updateGeoOverlay(){
+  if (!googleActive) return;
+  if (geoProj && D.geo && geoProj.fromLatLngToContainerPixel) {
+    const w = D.w, h = D.h;
+    const toPx = (x, y) => { const ll = dToLatLng(x, y); return geoProj.fromLatLngToContainerPixel(new google.maps.LatLng(ll.lat, ll.lng)); };
+    const A = toPx(0, 0), B = toPx(w, 0), C = toPx(0, h);
+    const m = [(B.x - A.x)/w, (B.y - A.y)/w, (C.x - A.x)/h, (C.y - A.y)/h, A.x, A.y];
+    geoM = m;
+    const z = Math.sqrt(Math.abs(m[0]*m[3] - m[1]*m[2])) || 1;
+    vp.setAttribute('transform', `matrix(${m[0].toFixed(6)} ${m[1].toFixed(6)} ${m[2].toFixed(6)} ${m[3].toFixed(6)} ${m[4].toFixed(3)} ${m[5].toFixed(3)})`);
+    applyVisual(z);
+  }
+  placePop();
+}
+
+function activateGoogle(type){
+  const typeId = GM_BASEMAPS[type] ? type : 'roadmap';
+  googleActiveType = typeId;
+  const wasActive = googleActive;
+  const viewBox = (!wasActive && planFitted) ? [(-tx)/k, (-ty)/k, (svg.getBoundingClientRect().width - tx)/k, (svg.getBoundingClientRect().height - ty)/k] : null;
+  if (!gmap) {
+    googleActive = true;
+    wrap.classList.add('gm');
+    const mapOpts = {
+      center: D.geo.center,
+      zoom: 12,
+      mapTypeId: typeId,
+      disableDefaultUI: true,
+      clickableIcons: false,
+      gestureHandling: 'greedy',
+      zoomControl: false, mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
+    };
+    if (googleCfg.mapId) mapOpts.mapId = googleCfg.mapId;
+    gmap = new google.maps.Map($('gmap'), mapOpts);
+    geoOverlay = new google.maps.OverlayView();
+    geoOverlay.onAdd = function(){};
+    geoOverlay.draw = function(){ geoProj = this.getProjection ? this.getProjection() : null; if (googleActive) updateGeoOverlay(); };
+    geoOverlay.onRemove = function(){};
+    geoOverlay.setMap(gmap);
+    ['bounds_changed', 'idle', 'projection_changed'].forEach(ev => gmap.addListener(ev, () => { if (googleActive) updateGeoOverlay(); }));
+  } else {
+    googleActive = true;
+    wrap.classList.add('gm');
+    gmap.setMapTypeId(typeId);
+    google.maps.event.trigger(gmap, 'resize');
+    if (googleData) googleData.setStyle(styleGoogleFeature);
+  }
+  if (!googleData) loadGoogleData();
+  googleActive = true;
+  wrap.classList.add('gm');
+  $('gmap').setAttribute('aria-hidden', 'false');
+  setPlanControls(false);
+  if (!wasActive) {
+    if (viewBox && viewBox.every(isFinite) && viewBox[2] > viewBox[0] && viewBox[3] > viewBox[1]) fitGoogleToDBounds(viewBox, 0);
+    else fitGoogleToBounds(D.geo.bounds);
+  }
+  updateGeoOverlay();
+  setTimeout(() => { if (gmap && googleActive) { google.maps.event.trigger(gmap, 'resize'); updateGeoOverlay(); } }, 80);
+}
+function deactivateGoogle(){
+  if (!googleActive) { updateBasemapUI('plan'); return; }
+  const box = googleViewToDBounds();
+  googleActive = false;
+  wrap.classList.remove('gm');
+  $('gmap').setAttribute('aria-hidden', 'true');
+  tip.style.display = 'none';
+  setPlanControls(true);
+  if (box && box.every(isFinite)) fitBox(box[0], box[1], box[2], box[3], 0, 40);
+  else apply();
+}
+function googleRuntimeFailure(message){
+  googleFailed = true;
+  setBasemapNote(message);
+  if (googleActive) deactivateGoogle();
+  updateBasemapUI('plan');
+  disableExternalBasemaps();
+}
+function onAuthFailure(){
+  if (googleAbort) { googleAbort(new Error('auth_failure')); return; }
+  googleRuntimeFailure('Google Maps rejected the API key (check API restrictions and billing). Showing the original sheet.');
+}
+function loadGoogleMaps(cfg){
+  if (window.google && window.google.maps) return Promise.resolve();
+  if (googleLoading) return googleLoading;
+  googleLoading = new Promise((resolve, reject) => {
+    let done = false;
+    const finish = err => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      googleAbort = null;
+      if (err) { googleLoading = null; reject(err); } else resolve();
+    };
+    const timer = setTimeout(() => finish(new Error('timeout')), Math.max(1000, cfg.loadTimeoutMs || 8000));
+    googleAbort = err => finish(err);
+    const cb = '__chekhlaGmapsReady_' + Math.random().toString(36).slice(2);
+    window[cb] = () => { try { delete window[cb]; } catch (e) { window[cb] = undefined; } finish(); };
+    window.gm_authFailure = () => { onAuthFailure(); };
+    const params = new URLSearchParams({ key: cfg.apiKey, callback: cb, loading: 'async', v: 'weekly' });
+    if (cfg.language) params.set('language', cfg.language);
+    if (cfg.region) params.set('region', cfg.region);
+    const s = document.createElement('script');
+    s.async = true; s.defer = true;
+    s.src = 'https://maps.googleapis.com/maps/api/js?' + params.toString();
+    s.onerror = () => finish(new Error('script_error'));
+    document.head.appendChild(s);
+  });
+  return googleLoading;
+}
+async function setBasemap(value){
+  const v = value || 'plan';
+  if (v === 'plan') {
+    deactivateGoogle();
+    updateBasemapUI('plan');
+    if (googleCfg && googleCfg.enabled) setBasemapNote('Showing the original scanned sheet. Switch Base map to use Google Maps.');
+    return true;
+  }
+  const type = v.startsWith('google:') ? v.slice(7) : v;
+  if (!googleCfg || !googleCfg.enabled || !googleCfg.apiKey) { updateBasemapUI('plan'); return false; }
+  try {
+    if (!googleLoaded) {
+      setBasemapNote('Loading Google Maps…');
+      await loadGoogleMaps(googleCfg);
+      googleLoaded = true;
+      enableExternalBasemaps();
+    }
+    activateGoogle(type);
+    updateBasemapUI('google:' + (GM_BASEMAPS[type] ? type : 'roadmap'));
+    setBasemapNote('Google Maps basemap (' + (GM_BASEMAPS[type] || GM_BASEMAPS.roadmap) + '). Parcel positions come from an approximate sheet georeference.');
+    return true;
+  } catch (err) {
+    googleFailed = true;
+    const reason = err && err.message === 'auth_failure' ? 'Google Maps rejected the API key (check API restrictions and billing).'
+      : err && err.message === 'timeout' ? 'Google Maps did not load in time.'
+      : 'Google Maps could not be loaded.';
+    setBasemapNote(reason + ' Showing the original sheet.');
+    if (googleActive) deactivateGoogle();
+    updateBasemapUI('plan');
+    disableExternalBasemaps();
+    return false;
+  }
+}
+$('basemap').addEventListener('change', e => { setBasemap(e.target.value); });
+
+async function initBackend(){
+  let cfg = null;
+  try {
+    const res = await fetch(new URL('api/config', location.href), { cache: 'no-store', headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    cfg = await res.json();
+  } catch (err) { cfg = null; }
+  const sel = $('basemap');
+  if (!cfg || !cfg.googleMaps) {
+    sel.disabled = true;
+    setBasemapNote('Backend not reachable, so Google Maps is off. Showing the original sheet. Run the Python backend to enable the Google basemap.');
+    return;
+  }
+  googleCfg = cfg.googleMaps || {};
+  if (cfg.map && typeof cfg.map.geojsonUrl === 'string') mapGeoUrl = cfg.map.geojsonUrl;
+  if (!googleCfg.enabled || !googleCfg.apiKey) {
+    sel.disabled = true;
+    setBasemapNote(googleCfg.reason === 'disabled_by_env'
+      ? 'Google Maps basemap is turned off in the backend configuration.'
+      : 'Google Maps basemap is not configured. Set GOOGLE_MAPS_API_KEY in .env and restart the backend.');
+    return;
+  }
+  sel.disabled = false;
+  for (const [id, label] of Object.entries(GM_BASEMAPS)) {
+    const o = document.createElement('option');
+    o.value = 'google:' + id; o.textContent = label;
+    sel.appendChild(o);
+  }
+  const want = GM_BASEMAPS[googleCfg.defaultBasemap] ? googleCfg.defaultBasemap : 'roadmap';
+  if (googleCfg.defaultBasemap === 'plan') {
+    setBasemapNote('Google Maps basemap is available. Choose it from the Base map list.');
+    return;
+  }
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (!planFitted) fitAll();
+  await setBasemap('google:' + want);
+}
+
 paint();
-requestAnimationFrame(() => { fitAll(); fromHash(); });
+requestAnimationFrame(() => { fitAll(); fromHash(); initBackend(); });
 }
 </script>
 </body>

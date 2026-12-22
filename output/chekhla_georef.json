@@ -1,0 +1,77 @@
+{
+  "lon": [
+    2.7528679860587076e-05,
+    -1.457565546036932e-07,
+    72.32236468594616
+  ],
+  "lat": [
+    -1.55931740061078e-07,
+    -2.5473068896806478e-05,
+    23.082586222463064
+  ],
+  "bounds": {
+    "west": 72.32209809720779,
+    "south": 23.03562439411424,
+    "east": 72.38796553005393,
+    "north": 23.082586222463064
+  },
+  "center": {
+    "lat": 23.05910530828865,
+    "lng": 72.35503181363086
+  },
+  "page_offset": [
+    0.0,
+    3.0
+  ],
+  "provenance": {
+    "source": "AUDA DP 2021 per-village extract CHEKHLA.pdf (Chekhla, Sanand, Ahmedabad)",
+    "method": "label-offset registration onto AUDA DP 2021 NW part sheet + AUDA sheet georeference fit",
+    "part_block": "NW",
+    "part_offset_pt": [
+      5411.2,
+      11079.1
+    ],
+    "matched_labels": 444,
+    "page_offset_xy": [
+      0.0,
+      3.0
+    ],
+    "accuracy_note": "Viewing aid only: derived from the AUDA DP sheet (ground accuracy ~tens of metres, inherits AUDA DP 2021 georeference); not a cadastral or survey measurement.",
+    "landmark_checks": [
+      {
+        "name": "CHEKHLA BL.NO gamtal label",
+        "d_point": [
+          1702.0,
+          885.0
+        ],
+        "reference_lonlat": [
+          72.3691904,
+          23.0593314
+        ],
+        "distance_m_approx": 50.0
+      },
+      {
+        "name": "CHEKHLA village place label (north)",
+        "d_point": [
+          1804.0,
+          1237.0
+        ],
+        "reference_lonlat": [
+          72.3632506,
+          23.0651621
+        ],
+        "distance_m_approx": 1000.0,
+        "note": "place-name labels are positioned where the text fits, not at a surveyed point"
+      }
+    ]
+  },
+  "wgs84_bbox": [
+    72.322521,
+    23.0361704,
+    72.3875915,
+    23.0819261
+  ],
+  "feature_count": 2334,
+  "source_geojson": "output/chekhla_parcels.geojson",
+  "wgs84_geojson": "output/chekhla_parcels_wgs84.geojson"
+}

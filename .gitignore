@@ -3,3 +3,9 @@ CHEKHLA.pdf
 Chekhla_SurveyNo_Reconciliation_Master.xlsx
 __pycache__/
 *.pyc
+.pytest_cache/
+.env
+.env.*
+!.env.example
+.vercel/
+.vercel

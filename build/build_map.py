@@ -65,7 +65,7 @@ def is_black(g, w):
 
 
 def endpoint_connectors(lines, maxd, mind=0.05):
-    ends = [c for l in lines for c in (l.coords[0], l.coords[-1])]
+    ends = [c for ln in lines for c in (ln.coords[0], ln.coords[-1])]
     tree = STRtree([Point(e) for e in ends])
     out = []
     for i, e in enumerate(ends):
@@ -76,7 +76,7 @@ def endpoint_connectors(lines, maxd, mind=0.05):
 
 
 def village_boundary(drawings, frame):
-    paths = [l for g in drawings if is_black(g, BOUNDARY_W) for l in path_lines(g)]
+    paths = [ln for g in drawings if is_black(g, BOUNDARY_W) for ln in path_lines(g)]
     # 1) tiny gaps where the sheet's tiles meet
     conn = endpoint_connectors(paths, 15, 0.5)
     # 2) larger gaps where the boundary was drawn with a thin pen: pair remaining dangling ends
@@ -270,7 +270,7 @@ def main():
 
     # ---- parcels -------------------------------------------------------------------
     chb = ch.buffer(5)
-    thin = [l for g in drawings if is_black(g, PARCEL_W) and chb.intersects(box(*g["rect"])) for l in path_lines(g)]
+    thin = [ln for g in drawings if is_black(g, PARCEL_W) and chb.intersects(box(*g["rect"])) for ln in path_lines(g)]
     thin += endpoint_connectors(thin, 2.0)
     net = unary_union(shapely.set_precision(unary_union(thin + boundary_lines), 0.05))
     faces = []
@@ -293,7 +293,7 @@ def main():
         if not ch.contains(c):
             continue
         txt = txt.rstrip(",")
-        dup = next((l for l in labels if l[0] == txt and l[1].distance(c) < 15), None)
+        dup = next((ln for ln in labels if ln[0] == txt and ln[1].distance(c) < 15), None)
         if dup:  # tile-overlap copy: keep its box so OCR can match either copy
             label_boxes.append((txt, dup[1], box(w[0], w[1], w[2], w[3])))
             continue
@@ -480,6 +480,10 @@ def main():
         "ocr": [[round(d[0] - minx, 1), round(d[1] - miny, 1), round(d[2] - minx, 1), round(d[3] - miny, 1), d[4], d[5], d[6]] for d in ocr_dets],
         "unplaced": unplaced,
     }
+    # WGS84 affine + provenance for the optional Google Maps basemap overlay.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import georef
+    data["geo"] = georef.metadata(round(data["w"]), round(data["h"]))
     tpl = (Path(__file__).parent / "template.html").read_text(encoding="utf-8")
     html = tpl.replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":"))) \
               .replace("__BG__", bg)

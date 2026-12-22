@@ -1,0 +1,10 @@
+Flask>=3.0
+requests>=2.31
+
+# Build / test (only needed to regenerate data or run the test suite)
+# pymupdf
+# shapely
+# openpyxl
+# rapidocr_onnxruntime
+# pytest
+# playwright

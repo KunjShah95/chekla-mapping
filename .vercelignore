@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.git/
+.github/
+.vercel/
+.pytest_cache/
+.benchmarks/
+.qodo/
+__pycache__/
+*.pyc
+tests/
+build/
+CHEKHLA.pdf
+Chekhla_SurveyNo_Reconciliation_Master.xlsx
