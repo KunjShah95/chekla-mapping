@@ -52,6 +52,10 @@
   table.h td{padding:3px 4px;border-bottom:1px solid #efeae0;vertical-align:top;overflow-wrap:anywhere}
   table.h td.c,table.h th.c{text-align:center;width:40px}
   .tick{color:#1d7a3c;font-weight:700}.dash{color:#c8c2b6}
+  .heatbar{height:10px;border-radius:999px;margin:2px 6px 7px;border:1px solid rgba(0,0,0,.12)}
+  .v-closed{color:#b0122b;font-weight:700}.v-enc{color:#a87300;font-weight:700}
+  .s712{border-color:#8fb6d8;background:#f4f9fe}
+  .s712 .ownerlist{font-size:12px;color:#333;line-height:1.6;max-height:90px;overflow:auto}
   .fields{margin:0 0 10px;display:grid;grid-template-columns:118px minmax(0,1fr);gap:0;font-size:12.5px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
   .fields dt,.fields dd{margin:0;padding:6px 8px;border-bottom:1px solid #efeae0}
   .fields dt{color:var(--muted);background:#faf8f3}
@@ -185,12 +189,21 @@
         <option value="c">In closed list?</option>
         <option value="e">In e-Milkat (NA)?</option>
         <option value="h">Number of hissa entries</option>
+        <option value="sm">7/12 mutations (heat)</option>
+        <option value="so">7/12 owners (heat)</option>
+        <option value="se">7/12 scanned entries (heat)</option>
+        <option value="sa">7/12 area (heat)</option>
+        <option value="sn">Nondh entries (heat)</option>
       </select>
       <div class="legend" id="legend" style="margin-top:8px"></div>
       <div class="note" style="margin-top:4px">Counts are survey numbers. Click a row to show or hide it.</div>
 
       <h2>Coverage</h2>
       <div class="stats" id="stats"></div>
+
+      <h2>7/12 scraped data</h2>
+      <div class="stats" id="scrapedStats"></div>
+      <div class="note" id="scrapedNote" style="margin-top:6px"></div>
 
       <h2>View</h2>
       <div class="row"><b style="font-weight:600">Base map</b>
@@ -284,7 +297,7 @@
         <button id="tclose">Close</button>
       </div>
       <div class="tscroll"><table class="t"><thead><tr>
-        <th>Survey no</th><th>Status</th><th>7/12</th><th>Closed</th><th>e-Milkat</th><th># act</th><th># cls</th><th># eM</th><th>Map</th><th>OCR</th><th>Active 7/12 entries</th><th>Closed entries</th><th>e-Milkat NA entries</th>
+        <th>Survey no</th><th>Status</th><th>7/12</th><th>Closed</th><th>e-Milkat</th><th>Owners</th><th>Area m²</th><th>Mutations</th><th>NA closed</th><th># act</th><th># cls</th><th># eM</th><th>Map</th><th>OCR</th><th>Active 7/12 entries</th><th>Closed entries</th><th>e-Milkat NA entries</th>
       </tr></thead><tbody id="tbody"></tbody></table></div>
     </div>
   </main>
@@ -307,17 +320,46 @@ const SHORT = {
   "Unnumbered":"No number on sheet (road/gamtal/sliver)"
 };
 const R = D.records, NOS = Object.keys(R).map(Number).sort((a,b)=>a-b);
+const S712DATA = D.s712 || null, S712 = S712DATA ? S712DATA.byNumber : {}, S712META = S712DATA ? S712DATA.meta : null;
 const SCOL = {}; [...D.statusOrder, "Not in workbook"].forEach((s,i)=>SCOL[s]=css('--s'+Math.min(i,6)));
+const fmtN = v => v==null ? '–' : Number(v).toLocaleString(undefined, {maximumFractionDigits: v % 1 ? 2 : 0});
 
 // ---- colour modes: each returns [key, label, colour] for a survey number ----------------
 const HB = [[0,'0 entries','#e9e4d8'],[1,'1 entry','#d6e7f5'],[2,'2 entries','#9cc6e8'],[3,'3–4 entries','#5f9fd6'],[5,'5–9 entries','#2f72b8'],[10,'10+ entries','#173f74']];
+// 7/12 heat buckets: [max value, label]; colour comes from HEAT by bucket index.
+const HEAT = ['#fff7bc','#fee391','#fec44f','#fe9929','#ec7014','#cc4c02','#8c2d04'];
+const HB7 = {
+  mut: [[1,'1 mutation'],[2,'2'],[4,'3–4'],[7,'5–7'],[11,'8–11'],[21,'12–21'],[Infinity,'22+']],
+  own: [[1,'1 owner'],[3,'2–3'],[6,'4–6'],[11,'7–11'],[21,'12–21'],[Infinity,'22+']],
+  ent: [[1,'1 entry'],[3,'2–3'],[6,'4–6'],[11,'7–11'],[21,'12–21'],[Infinity,'22+']],
+  area: [[500,'≤ 500 m²'],[2000,'501–2,000'],[5000,'2,001–5,000'],[10000,'5,001–10,000'],[25000,'10,001–25,000'],[50000,'25,001–50,000'],[Infinity,'50,000+']],
+  nd: [[1,'1 nondh'],[2,'2'],[4,'3–4'],[7,'5–7'],[Infinity,'8+']],
+};
+const NO712 = 'No 7/12 data';
+function heat(v, key){
+  const bs = HB7[key]; let i = 0;
+  while (i < bs.length-1 && v > bs[i][0]) i++;
+  return [bs[i][1], HEAT[Math.min(i, HEAT.length-1)]];
+}
+const H7 = (key, field, name) => n => {
+  const s = S712[n];
+  if (!s) return [NO712, `${name}: no scraped 7/12 record`, '#d4d0c6'];
+  const v = s[field] || 0;
+  if (!v) return ['0', `${name}: 0`, '#ece7db'];
+  const [lab, col] = heat(v, key);
+  return [lab, `${name}: ${fmtN(v)}`, col];
+};
 const YN = (i, name) => n => { const y = R[n].f[i]==='Yes'; return y ? ['Yes', `${name}: Yes`, css('--yes')] : ['No', `${name}: No`, css('--no')]; };
 const MODES = {
   s: n => [R[n].s, SHORT[R[n].s]||R[n].s, SCOL[R[n].s]],
   a: YN(0,'In active 7/12'), c: YN(1,'In closed list'), e: YN(2,'In e-Milkat (NA)'),
   h: n => { const c = R[n].h.length; const b = [...HB].reverse().find(x => c >= x[0]); return [b[1], b[1], b[2]]; },
+  sm: H7('mut','mutations','Mutations'), so: H7('own','ownerCount','Owners'),
+  se: H7('ent','entries','Scanned entries'), sa: H7('area','area','Area (m²)'),
+  sn: H7('nd','nondh','Nondh entries'),
 };
 const ORDERS = { s: [...D.statusOrder].map(s=>SHORT[s]), a:['In active 7/12: Yes','In active 7/12: No'], c:['In closed list: Yes','In closed list: No'], e:['In e-Milkat (NA): Yes','In e-Milkat (NA): No'], h: HB.map(x=>x[1]) };
+['mut','own','ent','area','nd'].forEach(k => { const m = {mut:'sm',own:'so',ent:'se',area:'sa',nd:'sn'}[k]; ORDERS[m] = ['0', ...HB7[k].map(x=>x[1]), NO712]; });
 let mode = 's';
 const classOf = n => R[n] ? MODES[mode](n) : ['Not in workbook','Number not in workbook',SCOL['Not in workbook']];
 
@@ -375,7 +417,8 @@ function paint(){
   const order = ORDERS[mode];
   const keys = [...seen.keys()].sort((a,b)=>order.indexOf(seen.get(a)[0])-order.indexOf(seen.get(b)[0]));
   const unn = D.parcels.filter(p=>!p.m.length).length;
-  $('legend').innerHTML = keys.map(k => `<div class="lg ${hidden.has(k)?'off':''}" data-k="${esc(k)}"><span class="sw" style="background:${seen.get(k)[1]}"></span><span>${esc(seen.get(k)[0])}</span><span class="n">${cnt[k].toLocaleString()}</span></div>`).join('')
+  $('legend').innerHTML = (HB7[{sm:'mut',so:'own',se:'ent',sa:'area',sn:'nd'}[mode]] ? `<div class="heatbar" style="background:linear-gradient(90deg,${HEAT.join(',')})" title="low → high"></div>` : '')
+    + keys.map(k => `<div class="lg ${hidden.has(k)?'off':''}" data-k="${esc(k)}"><span class="sw" style="background:${seen.get(k)[1]}"></span><span>${esc(seen.get(k)[0])}</span><span class="n">${cnt[k].toLocaleString()}</span></div>`).join('')
     + `<div class="lg ${hidden.has('Unnumbered')?'off':''}" data-k="Unnumbered"><span class="sw" style="background:repeating-linear-gradient(45deg,#fff 0 3px,#ddd 3px 6px)"></span><span>${SHORT.Unnumbered}</span><span class="n">${unn} shapes</span></div>`
     + `<div class="lg" style="cursor:default"><span class="sw est"></span><span>Estimated position (no label on sheet)</span><span class="n">${estNos.length}</span></div>`;
   if (googleData || googleData2) refreshGoogleStyles();
@@ -422,6 +465,8 @@ function cardLines(n, ocr, est){
   hs.forEach(h => L.push(['', `${cut(h[1], 34)} — ${TAG(h)}`, 1]));
   if (r.h.length > 10) L.push(['mut', `+${r.h.length-10} more hissa entries`, 1]);
   if (!r.h.length) L.push(['mut', 'No entry in any list', 1]);
+  const s = S712[n];
+  if (s) L.push(['mut', `7/12: ${s.ownerCount} owners · ${s.mutations} mutations · ${s.closed} NA`, 1]);
   r.g.forEach(g => L.push(['mut', `NA amalg.: ${cut(g.x, 40)}`, 1]));
   if (ocr) L.push([ocr.v==='match'?'ok':ocr.v==='unread'?'mut':'bad', `OCR: ${ocr.o||'not read'}${ocr.c?' '+Math.round(ocr.c*100)+'%':''} ${VL[ocr.v]}`, 1]);
   if (est) L.push(['bad', (r.est[2]===r.est[3] ? `Estimated position (beside ${r.est[2]})` : `Estimated position (between ${r.est[2]} and ${r.est[3]})`), 1]);
@@ -453,6 +498,16 @@ $('stats').innerHTML = `
   <div class="stat"><b>${estNos.length}</b><span>estimated positions</span></div>
   <div class="stat"><b>${unplaced.length}</b><span>not placed (in table)</span></div>
   <div class="stat"><b>${missing.filter(n=>byMain.has(n)).length} / ${missing.length}</b><span>"Missing" nos. drawn on sheet</span></div>`;
+if (S712META) {
+  $('scrapedStats').innerHTML = `
+    <div class="stat"><b>${fmtN(S712META.matchedMapNumbers)} / ${fmtN(S712META.mapNumbers)}</b><span>map numbers with a 7/12 record</span></div>
+    <div class="stat"><b>${fmtN(S712META.scrapedSurveys)}</b><span>scraped 7/12 survey/hissa rows</span></div>
+    <div class="stat"><b>${fmtN(S712META.closedSurveys)}</b><span>hissas closed → property card (NA)</span></div>
+    <div class="stat"><b>${fmtN(S712META.nondhEntries)}</b><span>Nondh register entries</span></div>`;
+  $('scrapedNote').textContent = `Pulled from the LRMS scraper database for Chekhla (07/04/009) on ${S712META.fetchedAt}. Use “Colour by → 7/12 … (heat)” to shade parcels by mutations, owners, entries, area or Nondh entries.`;
+} else {
+  $('scrapedStats').innerHTML = '<div class="stat"><b>–</b><span>no scraped 7/12 data embedded</span></div>';
+}
 const where = n => byMain.has(n) ? 'on' : R[n].est ? 'est' : 'none';
 function chips(el, list, cls){
   el.innerHTML = list.map(n => `<span class="chip ${cls?cls(n):''}" data-n="${n}">${n}</span>`).join('') || '<span class="note">None</span>';
@@ -581,7 +636,8 @@ window.addEventListener('resize', () => { apply(); if (gmap && googleActive) { g
 const tip = $('tip');
 function parcelTip(p){
   const r = p.m.length && R[p.m[0]];
-  return !p.m.length ? 'No survey number on sheet' : `${p.l} · ${SHORT[r?r.s:'Not in workbook']}` + (r ? ` · ${r.h.length} hissa entr${r.h.length===1?'y':'ies'}` : '') + (p.o && p.o[0] ? ` · OCR "${p.o[0]}" ${VL[p.o[2]]}` : '');
+  const s = p.m.length ? S712[p.m[0]] : null;
+  return !p.m.length ? 'No survey number on sheet' : `${p.l} · ${SHORT[r?r.s:'Not in workbook']}` + (r ? ` · ${r.h.length} hissa entr${r.h.length===1?'y':'ies'}` : '') + (s ? ` · 7/12 ${s.mutations} mut · ${s.ownerCount} owners` : '') + (p.o && p.o[0] ? ` · OCR "${p.o[0]}" ${VL[p.o[2]]}` : '');
 }
 function showTipAt(clientX, clientY, txt){
   if (!txt) { tip.style.display='none'; return; }
@@ -628,6 +684,26 @@ function clickParcel(p){
   select(p.m[0], false, p);
 }
 const yn = (v, name, c) => `<div class="flag ${v==='Yes'?'y':''}">${name}<b>${esc(v)}${c?` · ${c}`:''}</b></div>`;
+function s712Block(n){
+  const s = S712[n];
+  if (!s) return `<div class="grp s712"><b>7/12 scraped record</b><div class="note">No AnyROR record matched this survey number.</div></div>`;
+  const rows = s.rows, shown = rows.slice(0, 14);
+  const tbl = `<table class="h"><thead><tr><th>Hissa</th><th>Area m²</th><th class="c">Own</th><th class="c">Mut</th><th>Last mutation</th><th class="c">NA</th></tr></thead><tbody>${shown.map(r => { const [no, area, oc, mc, se, lm, enc, cl] = r; return `<tr><td>${esc(no)}</td><td>${area==null?'<span class="dash">–</span>':fmtN(area)}</td><td class="c">${oc}</td><td class="c">${mc}</td><td>${lm?esc(lm):'<span class="dash">–</span>'}</td><td class="c">${cl?'<span class="v-closed">NA</span>':''}${enc?'<span class="v-enc"> ⚑</span>':''}</td></tr>`; }).join('')}</tbody></table>`;
+  return `<div class="grp s712"><b>7/12 scraped record</b> · ${rows.length} hissa row${rows.length===1?'':'s'}
+    <dl class="fields" style="margin-top:6px;border-color:#cfe0ef">
+      <dt>Owners</dt><dd>${fmtN(s.ownerCount)} (${fmtN(s.ownerNames)} distinct names)</dd>
+      <dt>Area</dt><dd>${fmtN(s.area)} m²</dd>
+      <dt>Mutations</dt><dd>${fmtN(s.mutations)}${s.lastMutation?` · last ${esc(s.lastMutation)}`:''}</dd>
+      <dt>Scanned entries</dt><dd>${fmtN(s.entries)}</dd>
+      <dt>NA closed</dt><dd>${fmtN(s.closed)} hissa${s.closed===1?'':'s'}</dd>
+      <dt>Nondh entries</dt><dd>${fmtN(s.nondh)}</dd>
+      <dt>Encumbrance</dt><dd>${s.enc?'<span class="v-enc">Yes ⚑</span>':'No'}</dd>
+    </dl>
+    ${s.owners.length?`<div class="ownerlist">${s.owners.map(o=>esc(o)).join(' · ')}${s.ownerNames>s.owners.length?' …':''}</div>`:''}
+    <div style="margin-top:6px">${tbl}</div>
+    ${rows.length>shown.length?`<div class="note">+${rows.length-shown.length} more hissa rows in the CSV export.</div>`:''}
+  </div>`;
+}
 function select(n, zoom, clicked){
   clearHl();
   selectedNo = n;
@@ -662,13 +738,14 @@ function select(n, zoom, clicked){
   $('info').innerHTML = `<div class="no">${n}</div>
     <div class="st"><span class="sw" style="background:${SCOL[st]}"></span>${esc(SHORT[st]||st)}</div>
     ${pos}${shared}
-    ${r ? `<div class="flags">${yn(r.f[0],'Active 7/12',r.k[0])}${yn(r.f[1],'Closed list',r.k[1])}${yn(r.f[2],'e-Milkat NA',r.k[2])}</div>${fields}${ht}` : ''}${ocrT}${r ? grp : ''}`;
+    ${r ? `<div class="flags">${yn(r.f[0],'Active 7/12',r.k[0])}${yn(r.f[1],'Closed list',r.k[1])}${yn(r.f[2],'e-Milkat NA',r.k[2])}</div>${fields}${ht}` : ''}${ocrT}${r ? grp : ''}${s712Block(n)}`;
   $('info').onclick = e => { const m = e.target.dataset && e.target.dataset.n; if (m) select(+m, true); };
   const at = clicked ? [clicked.x, clicked.y] : ps.length ? [ps[0].x, ps[0].y] : (r && r.est ? [r.est[0], r.est[1]] : null);
   if (at) showPop(at, `<div class="no">Survey no. ${n}</div>
     <div class="st"><span class="sw" style="background:${SCOL[st]}"></span>${esc(SHORT[st]||st)}</div>
     ${pos}${shared}
     ${r ? `<div class="flags">${yn(r.f[0],'Active 7/12',r.k[0])}${yn(r.f[1],'Closed list',r.k[1])}${yn(r.f[2],'e-Milkat NA',r.k[2])}</div>${fields}` : ''}
+    ${S712[n] ? `<div class="more" style="color:#333">7/12 scraped: ${S712[n].ownerCount} owners · ${S712[n].mutations} mutations · ${fmtN(S712[n].area)} m² · ${S712[n].closed} NA</div>` : ''}
     <div class="more">Hissa table, OCR check${r && r.g.length ? ', NA amalgamation' : ''} → in the sidebar</div>`);
   else hidePop();
   document.querySelectorAll('#tbody tr.sel').forEach(t=>t.classList.remove('sel'));
@@ -696,7 +773,7 @@ function renderTable(){
   const q = $('tq').value.trim().toLowerCase(), s = $('ts').value, m = $('tm').value;
   const rows = NOS.filter(n => (!q || (/^\d+$/.test(q) ? String(n).startsWith(q) : hay[n].includes(q))) && (!s || R[n].s===s) && (!m || where(n)===m) && (!$('to').value || ocrSummary(n)===$('to').value));
   $('tcount').textContent = `${rows.length.toLocaleString()} of ${NOS.length.toLocaleString()} survey numbers`;
-  $('tbody').innerHTML = rows.map(n => { const r = R[n]; return `<tr data-n="${n}"><td class="num"><b>${n}</b></td><td><span class="sw" style="background:${SCOL[r.s]};width:10px;height:10px;margin-right:6px"></span>${esc(SHORT[r.s])}</td><td>${esc(r.f[0])}</td><td>${esc(r.f[1])}</td><td>${esc(r.f[2])}</td><td class="num">${r.k[0]}</td><td class="num">${r.k[1]}</td><td class="num">${r.k[2]}</td><td>${POSL[where(n)]}</td><td class="v-${ocrSummary(n)||'unread'}">${ocrSummary(n) ? VL[ocrSummary(n)] : ''}</td><td class="ent" title="${esc(r.a)}">${esc(r.a)}</td><td class="ent" title="${esc(r.c)}">${esc(r.c)}</td><td class="ent" title="${esc(r.e)}">${esc(r.e)}</td></tr>`; }).join('');
+  $('tbody').innerHTML = rows.map(n => { const r = R[n], s = S712[n]; return `<tr data-n="${n}"><td class="num"><b>${n}</b></td><td><span class="sw" style="background:${SCOL[r.s]};width:10px;height:10px;margin-right:6px"></span>${esc(SHORT[r.s])}</td><td>${esc(r.f[0])}</td><td>${esc(r.f[1])}</td><td>${esc(r.f[2])}</td><td class="num">${s?s.ownerCount:''}</td><td class="num">${s?fmtN(s.area):''}</td><td class="num">${s?s.mutations:''}</td><td class="num">${s?s.closed:''}</td><td class="num">${r.k[0]}</td><td class="num">${r.k[1]}</td><td class="num">${r.k[2]}</td><td>${POSL[where(n)]}</td><td class="v-${ocrSummary(n)||'unread'}">${ocrSummary(n) ? VL[ocrSummary(n)] : ''}</td><td class="ent" title="${esc(r.a)}">${esc(r.a)}</td><td class="ent" title="${esc(r.c)}">${esc(r.c)}</td><td class="ent" title="${esc(r.e)}">${esc(r.e)}</td></tr>`; }).join('');
 }
 ['tq','ts','tm','to'].forEach(id => $(id).addEventListener('input', renderTable));
 $('tbody').onclick = e => { const tr = e.target.closest('tr'); if (tr) select(+tr.dataset.n, true); };

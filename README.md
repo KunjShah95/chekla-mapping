@@ -11,6 +11,12 @@ Interactive map of every survey number in Chekhla village (Sanand, Ahmedabad), w
 - Click a parcel for a popup with status, Active 7/12 / Closed / e-Milkat NA entries and counts. The sidebar adds the hissa table, NA amalgamations and the OCR check.
 - Colour by status, by each list flag, or by number of hissa entries. Data table of all 1,297 rows with filters.
 - OCR cross-check: the whole sheet was OCR'd and compared with the PDF text layer (1,219 labels confirmed, no extra labels found).
+- **7/12 scraped layer (Chekhla only):** the live AnyROR 7/12 records for Chekhla
+  (Sanand, Ahmedabad) pulled from the LRMS scraper database: 1,721 survey/hissa rows,
+  221 of them closed to the property card, plus 193 Nondh register entries. 1,224 of
+  the map's 1,297 survey numbers matched. Each parcel's popup/sidebar lists its hissas,
+  owners, area, mutations, NA closes and encumbrances, and **Colour by** gains heat-map
+  modes for mutations, owners, scanned entries, area and Nondh entries.
 
 ## Base maps: original sheet + Google Maps (backend)
 The site works on its own as an offline/static plan map (this is what GitHub Pages
@@ -123,6 +129,8 @@ servers.
 | `output/chekhla_parcels_wgs84.geojson` | Same features transformed to WGS84 with `kind`/`parcelIndex`/`survey` |
 | `output/chekhla_georef.json` | Affine D→WGS84, bounds, centre, provenance |
 | `output/Chekhla_Map_Index.xlsx` | Every survey number with all fields, map position and OCR check |
+| `output/chekhla_712_scraped.csv` | Local-only flat Chekhla 7/12 export from the LRMS scraper DB (gitignored: it carries owner names) |
+| `output/chekhla_712_scraped.json` | The same records aggregated per map survey number (the embedded heat-map data) |
 | `output/ocr_labels.json` | Raw OCR readings of the sheet |
 | `build/` | Scripts that generate everything (`build_map.py`, `georef.py`, `build_geo.py`, `template.html`) |
 | `tests/` | pytest + Playwright suite and Google Maps mock |
@@ -142,3 +150,12 @@ python build/build_geo.py    # writes WGS84 GeoJSON + georef JSON, re-renders th
 `python build/build_geo.py` can be run on its own after changing `build/template.html`:
 it re-renders `docs/index.html` and `output/chekhla_map.html` from the data and
 background raster already embedded in the site.
+
+### Refresh the scraped 7/12 layer
+The credentials live in `.env` (`SCRAPER_DATABASE_URL`, `SCRAPER_API_URL`,
+`SUPABASE_*`) and are never committed. With access to the LRMS scraper database:
+
+```
+python build/prepare_712.py   # query Chekhla 07/04/009 -> output/chekhla_712_scraped.{csv,json}
+python build/add_712.py       # embed the JSON as D.s712 and re-render the site
+```

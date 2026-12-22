@@ -7,5 +7,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# Local-only 7/12 export (regenerated from the LRMS scraper DB; contains owner names)
+output/chekhla_712_scraped.csv
 .vercel/
 .vercel
