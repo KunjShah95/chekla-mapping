@@ -17,6 +17,11 @@ Interactive map of every survey number in Chekhla village (Sanand, Ahmedabad), w
   the map's 1,297 survey numbers matched. Each parcel's popup/sidebar lists its hissas,
   owners, area, mutations, NA closes and encumbrances, and **Colour by** gains heat-map
   modes for mutations, owners, scanned entries, area and Nondh entries.
+  The **🔥 7/12 heat map** card at the top of the sidebar and the heat bar at the top of
+  the map switch between these in one click (the map bar stays visible when the panel is
+  hidden), a heat legend appears on the map, and hovering a parcel shows its value.
+  Share a link that opens with a heat map on: `?heat=mutations|owners|entries|area|nondh`
+  (for example `https://kunjshah95.github.io/chekla-mapping/docs/?heat=mutations`).
 
 ## Base maps: original sheet + Google Maps (backend)
 The site works on its own as an offline/static plan map (this is what GitHub Pages
